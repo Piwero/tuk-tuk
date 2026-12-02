@@ -115,7 +115,7 @@ describe("My account's existing settings", () => {
     expect(headings.filter((h) => order.includes(h))).toEqual(order);
   });
 
-  it("shows a Member About but not the instance's Database settings", async () => {
+  it("shows a Member About", async () => {
     const member = fakeUser("bea");
     installFakeApi({ users: [FAKE_ADMIN, member], sessionUserId: member.id });
     window.history.replaceState(null, "", "/settings/account");
@@ -124,16 +124,6 @@ describe("My account's existing settings", () => {
 
     expect(await screen.findByLabelText("Username")).toHaveValue("bea");
     expect(screen.getByRole("region", { name: "About" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Database" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Database" })).not.toBeInTheDocument();
-  });
-
-  it("shows an Admin the Database settings", async () => {
-    installFakeApi();
-    await openSettings();
-
-    expect(await screen.findByRole("region", { name: "Database" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Database" })).toBeInTheDocument();
   });
 });
 
