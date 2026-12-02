@@ -558,7 +558,7 @@ export interface FakeFeedback {
   user_id: number;
   kind: "bug" | "feature_request";
   description: string;
-  status: "new";
+  status: "new" | "posted" | "dismissed";
   created_at: string;
   context: {
     app_version: string;
@@ -2834,6 +2834,53 @@ export function installFakeApi({
         account.email = email;
       }
       return json(currentUserRecord(account));
+    }
+    if (url.pathname.startsWith("/api/v1/admin/feedback")) {
+      const viewer = sessionUser() as FakeUser;
+      if (!viewer.is_admin) {
+        return json(
+          { error: { code: "admin_required", message: "Only an Admin can do this" } },
+          403,
+        );
+      }
+      const reporter = (userId: number): { id: number; username: string } => ({
+        id: userId,
+        username: state.users.find((candidate) => candidate.id === userId)?.username ?? "unknown",
+      });
+      if (method === "GET" && url.pathname === "/api/v1/admin/feedback/count") {
+        return json({ new: state.feedback.filter((item) => item.status === "new").length });
+      }
+      if (method === "GET" && url.pathname === "/api/v1/admin/feedback") {
+        const newestFirst = [...state.feedback].sort(
+          (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id,
+        );
+        return json({
+          items: newestFirst.map((item) => ({
+            id: item.id,
+            kind: item.kind,
+            status: item.status,
+            reporter: reporter(item.user_id),
+            created_at: item.created_at,
+            preview: item.description,
+          })),
+        });
+      }
+      const detailMatch = /^\/api\/v1\/admin\/feedback\/(\d+)$/.exec(url.pathname);
+      if (method === "GET" && detailMatch !== null) {
+        const item = state.feedback.find((candidate) => candidate.id === Number(detailMatch[1]));
+        if (item === undefined) {
+          return json({ error: { code: "not_found", message: "Feedback not found" } }, 404);
+        }
+        return json({
+          id: item.id,
+          kind: item.kind,
+          status: item.status,
+          reporter: reporter(item.user_id),
+          created_at: item.created_at,
+          description: item.description,
+          context: item.context,
+        });
+      }
     }
     if (method === "POST" && url.pathname === "/api/v1/feedback") {
       const sender = sessionUser() as FakeUser;

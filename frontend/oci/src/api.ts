@@ -231,6 +231,44 @@ export function sendFeedback(input: NewFeedback): Promise<void> {
   return request("/api/v1/feedback", { method: "POST", body: JSON.stringify(input) });
 }
 
+/** Where a Feedback stands (ADR 0023). */
+export type FeedbackStatus = "new" | "posted" | "dismissed";
+
+export interface FeedbackReporter {
+  id: number;
+  username: string;
+}
+
+/** One row of the Admin Feedback inbox (#620). */
+export interface InboxFeedback {
+  id: number;
+  kind: FeedbackKind;
+  status: FeedbackStatus;
+  reporter: FeedbackReporter;
+  created_at: string;
+  preview: string;
+}
+
+/** An inbox item opened: the original description and the captured context. */
+export interface InboxFeedbackDetail extends Omit<InboxFeedback, "preview"> {
+  description: string;
+  context: NewFeedback["context"];
+}
+
+/** Every User's Feedback, newest first (Admin only; 403 `admin_required`). */
+export function fetchFeedbackInbox(): Promise<{ items: InboxFeedback[] }> {
+  return request("/api/v1/admin/feedback");
+}
+
+export function fetchFeedbackDetail(id: number): Promise<InboxFeedbackDetail> {
+  return request(`/api/v1/admin/feedback/${id}`);
+}
+
+/** How much Feedback is still New: the Admin's badge. */
+export function fetchNewFeedbackCount(): Promise<{ new: number }> {
+  return request("/api/v1/admin/feedback/count");
+}
+
 /** What a token is for (#525): `api` authenticates against the API
  * itself; `mcp` only at the shared MCP server, which the API never accepts. */
 export type ApiTokenKind = "api" | "mcp";

@@ -5,6 +5,7 @@ import {
   fetchCompletedOccurrences,
   fetchCompletedTasks,
   fetchFolders,
+  fetchNewFeedbackCount,
   fetchLists,
   fetchOpenTasks,
   fetchSearchTasks,
@@ -366,6 +367,26 @@ export function App({
   const [sections, setSections] = useState<Section[]>([]);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  // How much Feedback is New, for an Admin's badges (#620). Re-read on every
+  // view change, so what was read on the way out is cleared on the way back.
+  const [newFeedbackCount, setNewFeedbackCount] = useState(0);
+  const isAdminUser = currentUser?.is_admin === true;
+  useEffect(() => {
+    if (!isAdminUser) {
+      setNewFeedbackCount(0);
+      return;
+    }
+    let cancelled = false;
+    fetchNewFeedbackCount().then(
+      (count) => {
+        if (!cancelled) setNewFeedbackCount(count.new);
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdminUser, view]);
   // The last Task-saved confirmation (#544), written into a live region that
   // is always mounted. `count` remounts the text so saving twice to the same
   // List is announced twice.
@@ -1663,6 +1684,7 @@ export function App({
                         darkMode={resolveThemePreference(themePreference) === "dark"}
                         onToggleDarkMode={toggleTheme}
                         onSendFeedback={() => setFeedbackOpen(true)}
+                        newFeedbackCount={newFeedbackCount}
                         onLogout={onLogout}
                       />
                     )}
@@ -1785,6 +1807,7 @@ export function App({
                     tab={view.tab}
                     onTabChange={showSettingsTab}
                     onUserChange={setCurrentUser}
+                    newFeedbackCount={newFeedbackCount}
                     googleOAuthError={googleOAuthError}
                     themePreference={themePreference}
                     onThemeChange={chooseTheme}
@@ -1992,6 +2015,7 @@ export function App({
                 darkMode={resolveThemePreference(themePreference) === "dark"}
                 onToggleDarkMode={toggleTheme}
                 onSendFeedback={() => setFeedbackOpen(true)}
+                newFeedbackCount={newFeedbackCount}
                 onLogout={onLogout}
                 onClose={closeMore}
                 onSelectSmart={(smart) => switchView({ kind: "smart", view: smart })}

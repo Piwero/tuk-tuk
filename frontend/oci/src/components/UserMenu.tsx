@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import type { CurrentUser } from "../api";
 import type { SettingsTab } from "../routes";
 import { Icon } from "./Icon";
+import { NewCountBadge } from "./NewCountBadge";
 import { moveMenuFocus } from "./menuFocus";
 import { Popover } from "./Popover";
 
@@ -41,6 +42,7 @@ export function UserMenu({
   darkMode,
   onToggleDarkMode,
   onSendFeedback,
+  newFeedbackCount = 0,
   onLogout,
 }: {
   user: CurrentUser;
@@ -48,6 +50,8 @@ export function UserMenu({
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onSendFeedback: () => void;
+  /** How much Feedback is New; the Admin's entry carries it as a badge. */
+  newFeedbackCount?: number;
   /** Absent only when App is rendered without the gate (its tests). */
   onLogout?: () => void;
 }): React.JSX.Element {
@@ -102,6 +106,20 @@ export function UserMenu({
               >
                 <Icon name="users" size={16} />
                 Users
+              </button>
+            </li>
+          )}
+          {user.is_admin && (
+            <li role="none">
+              <button
+                type="button"
+                role="menuitem"
+                className="btn-quiet"
+                onClick={pick(() => onSelectTab("feedback"))}
+              >
+                <Icon name="message-square" size={16} />
+                Feedback
+                <NewCountBadge count={newFeedbackCount} />
               </button>
             </li>
           )}

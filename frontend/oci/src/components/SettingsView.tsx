@@ -64,6 +64,8 @@ import { ProfileCard } from "./ProfileCard";
 import { QuietHoursSettings } from "./QuietHoursSettings";
 import { ReminderNotificationsSettings } from "./ReminderNotificationsSettings";
 import { ApiTokensCard } from "./ApiTokensCard";
+import { FeedbackInbox } from "./FeedbackInbox";
+import { NewCountBadge } from "./NewCountBadge";
 import { UsersPanel } from "./UsersPanel";
 
 interface MyAccountPanelProps {
@@ -89,6 +91,8 @@ interface SettingsViewProps extends Omit<MyAccountPanelProps, "user" | "onUserCh
   /** Hears every fresh copy of the account record (the read on mount and
    * each profile save), so the user menu names the account as it is now. */
   onUserChange?: (user: CurrentUser) => void;
+  /** How much Feedback is New, for the Feedback tab's badge (#620). */
+  newFeedbackCount?: number;
 }
 
 const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
@@ -936,6 +940,7 @@ export function SettingsView({
   tab,
   onTabChange,
   onUserChange,
+  newFeedbackCount = 0,
   ...accountProps
 }: SettingsViewProps): React.JSX.Element {
   const [user, setStoredUser] = useState<CurrentUser | null>(null);
@@ -963,12 +968,12 @@ export function SettingsView({
 
   const isAdmin = user?.is_admin === true;
   useEffect(() => {
-    if (tab === "users" && user !== null && !user.is_admin) {
+    if ((tab === "users" || tab === "feedback") && user !== null && !user.is_admin) {
       onTabChange("account", { replace: true });
     }
   }, [tab, user, onTabChange]);
 
-  function tabLink(target: SettingsTab, label: string): React.JSX.Element {
+  function tabLink(target: SettingsTab, label: string, badge = 0): React.JSX.Element {
     return (
       <a
         href={pathForSettingsTab(target)}
@@ -981,6 +986,7 @@ export function SettingsView({
         }}
       >
         {label}
+        <NewCountBadge count={badge} />
       </a>
     );
   }
@@ -991,11 +997,14 @@ export function SettingsView({
         {tabLink("account", "My account")}
         {tabLink("github", "GitHub")}
         {isAdmin && tabLink("users", "Users")}
+        {isAdmin && tabLink("feedback", "Feedback", newFeedbackCount)}
       </nav>
       {tab === "account" ? (
         <MyAccountPanel {...accountProps} user={user} onUserChange={setUser} />
       ) : tab === "github" ? (
         <GitHubSettingsPanel />
+      ) : tab === "feedback" ? (
+        isAdmin && <FeedbackInbox />
       ) : (
         isAdmin && user !== null && <UsersPanel currentUser={user} onAccessLost={refreshUser} />
       )}
