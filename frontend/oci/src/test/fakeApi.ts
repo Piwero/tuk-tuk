@@ -566,6 +566,9 @@ export interface FakeFeedback {
   dismissal_reason?: string | null;
   /** When it was dismissed (or posted); cleared on reopen. */
   resolved_at?: string | null;
+  /** The GitHub Issue it was posted as (#617). */
+  issue_number?: number | null;
+  issue_url?: string | null;
   context: {
     app_version: string;
     route: string;
@@ -637,6 +640,12 @@ export interface FakeApiState {
   feedback: FakeFeedback[];
   /** Makes POST /feedback with screenshots fail with this error code (#615). */
   failScreenshots?: string;
+  /** What GET /admin/feedback/posting answers (#617): the target repository
+   * (null when FEEDBACK_GITHUB_REPO is unset) and whether the Admin holds a
+   * token for its owner. */
+  feedbackPosting: { repository: string | null; has_token: boolean };
+  /** Makes POST /admin/feedback/:id/post fail with this error (#617). */
+  failPost?: { status: number; code: string; message: string };
   /** Whose session the cookie carries while `loggedIn`. */
   sessionUserId: number;
   /** Every user's API tokens (#413), revoked ones included. */
@@ -1485,6 +1494,8 @@ export function installFakeApi({
   users = [FAKE_ADMIN],
   feedback = [],
   failScreenshots,
+  feedbackPosting = { repository: null, has_token: false },
+  failPost,
   sessionUserId,
   apiTokens = [],
   googleConfigured = false,
@@ -1563,6 +1574,8 @@ export function installFakeApi({
   users?: FakeUser[];
   feedback?: FakeFeedback[];
   failScreenshots?: string;
+  feedbackPosting?: { repository: string | null; has_token: boolean };
+  failPost?: { status: number; code: string; message: string };
   /** Whose session `loggedIn` starts with; defaults to the first user. */
   sessionUserId?: number;
   /** API tokens of any user (#413); see `fakeApiToken`. */
@@ -1712,6 +1725,8 @@ export function installFakeApi({
     users: users.map((account) => ({ ...account })),
     feedback: feedback.map((item) => ({ ...item })),
     failScreenshots,
+    feedbackPosting: { ...feedbackPosting },
+    failPost,
     sessionUserId: sessionUserId ?? users[0]?.id ?? 0,
     apiTokens: apiTokens.map((token) => ({ ...token })),
     googleConfigured,
@@ -2881,6 +2896,9 @@ export function installFakeApi({
       if (method === "GET" && url.pathname === "/api/v1/admin/feedback/count") {
         return json({ new: state.feedback.filter((item) => item.status === "new").length });
       }
+      if (method === "GET" && url.pathname === "/api/v1/admin/feedback/posting") {
+        return json(state.feedbackPosting);
+      }
       if (method === "GET" && url.pathname === "/api/v1/admin/feedback") {
         const newestFirst = [...state.feedback].sort(
           (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id,
@@ -2895,6 +2913,8 @@ export function installFakeApi({
             preview: item.description,
             dismissal_reason: item.dismissal_reason ?? null,
             resolved_at: item.resolved_at ?? null,
+            issue_number: item.issue_number ?? null,
+            issue_url: item.issue_url ?? null,
           })),
         });
       }
@@ -2929,7 +2949,7 @@ export function installFakeApi({
           return json(draftOf());
         }
       }
-      const detailMatch = /^\/api\/v1\/admin\/feedback\/(\d+)(?:\/(dismiss|reopen))?$/.exec(
+      const detailMatch = /^\/api\/v1\/admin\/feedback\/(\d+)(?:\/(dismiss|reopen|post))?$/.exec(
         url.pathname,
       );
       if (detailMatch !== null) {
@@ -2949,6 +2969,8 @@ export function installFakeApi({
             screenshots: item.screenshots ?? [],
             dismissal_reason: item.dismissal_reason ?? null,
             resolved_at: item.resolved_at ?? null,
+            issue_number: item.issue_number ?? null,
+            issue_url: item.issue_url ?? null,
           });
         if (method === "GET" && detailMatch[2] === undefined) {
           return detail();
@@ -2965,6 +2987,25 @@ export function installFakeApi({
           const reason = ((body as { reason?: string | null } | undefined)?.reason ?? "").trim();
           item.status = "dismissed";
           item.dismissal_reason = reason === "" ? null : reason;
+          item.resolved_at = new Date().toISOString();
+          return detail();
+        }
+        if (method === "POST" && detailMatch[2] === "post") {
+          if (item.status !== "new") {
+            return json(
+              { error: { code: "feedback_locked", message: "Posted Feedback is locked" } },
+              409,
+            );
+          }
+          if (state.failPost !== undefined) {
+            return json(
+              { error: { code: state.failPost.code, message: state.failPost.message } },
+              state.failPost.status,
+            );
+          }
+          item.status = "posted";
+          item.issue_number = item.id;
+          item.issue_url = `https://github.com/${state.feedbackPosting.repository}/issues/${item.id}`;
           item.resolved_at = new Date().toISOString();
           return detail();
         }
@@ -3001,6 +3042,8 @@ export function installFakeApi({
           description: item.description,
           dismissal_reason: item.dismissal_reason ?? null,
           resolved_at: item.resolved_at ?? null,
+          issue_number: item.issue_number ?? null,
+          issue_url: item.issue_url ?? null,
         })),
       });
     }

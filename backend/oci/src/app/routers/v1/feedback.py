@@ -130,6 +130,8 @@ class MyFeedbackItem(BaseModel):
     description: str
     dismissal_reason: str | None
     resolved_at: datetime | None
+    issue_number: int | None
+    issue_url: str | None
 
 
 class MyFeedbackList(BaseModel):

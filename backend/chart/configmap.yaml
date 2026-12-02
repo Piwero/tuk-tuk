@@ -5,6 +5,10 @@ metadata:
   namespace: tuk-tuk
 data:
   BACKEND_LOG_LEVEL: "info"
+  # Where an Admin posts Users' Feedback as GitHub issues (owner/name, ADR
+  # 0023). Empty = unset: the Post button is hidden. Posting uses the
+  # Admin's own GitHub Token, which needs Issues: write on this repository.
+  FEEDBACK_GITHUB_REPO: ""
   # Browser traffic arrives same-origin through the frontend nginx proxy, so
   # CORS only matters for direct calls to the backend's own Tailscale host.
   # Also used to resolve/validate the origin the Google OAuth callback

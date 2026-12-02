@@ -150,6 +150,11 @@
     background: var(--surface-card);
     color: var(--text-primary);
   }
+  .feedback-hint {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
   .feedback-error {
     margin: 0;
     color: var(--text-danger);

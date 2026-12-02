@@ -15,7 +15,15 @@ from sqlalchemy import func, select
 from app.current_user import require_admin
 from app.db import SessionDep
 from app.errors import APIError, NotFoundError
-from app.models import Feedback, FeedbackScreenshot, User
+from app.github_source import (
+    CreatedIssue,
+    GitHubSource,
+    GitHubTokenPermissionError,
+    TerminalGitHubSourceError,
+    TransientGitHubSourceError,
+)
+from app.github_tokens import github_unavailable, mark_needs_reconnect, plaintext
+from app.models import Feedback, FeedbackScreenshot, GitHubToken, User
 from app.routers.v1.feedback import ScreenshotRead, Viewport
 
 router = APIRouter(
@@ -50,6 +58,8 @@ class InboxItem(BaseModel):
     preview: str
     dismissal_reason: str | None
     resolved_at: datetime | None
+    issue_number: int | None
+    issue_url: str | None
 
 
 class InboxList(BaseModel):
@@ -67,6 +77,8 @@ class InboxDetail(BaseModel):
     screenshots: list[ScreenshotRead]
     dismissal_reason: str | None
     resolved_at: datetime | None
+    issue_number: int | None
+    issue_url: str | None
 
 
 class Dismissal(BaseModel):
@@ -101,6 +113,8 @@ async def list_feedback(session: SessionDep) -> InboxList:
                 preview=_preview(feedback.description),
                 dismissal_reason=feedback.dismissal_reason,
                 resolved_at=feedback.resolved_at,
+                issue_number=feedback.issue_number,
+                issue_url=feedback.issue_url,
             )
             for feedback, username in rows
         ]
@@ -114,6 +128,33 @@ async def count_new(session: SessionDep) -> NewCount:
         select(func.count()).select_from(Feedback).where(Feedback.status == "new")
     )
     return NewCount(new=new or 0)
+
+
+class Posting(BaseModel):
+    repository: str | None
+    has_token: bool
+
+
+async def _posting_token(request: Request, session: SessionDep) -> GitHubToken | None:
+    """The clicking Admin's own GitHub Token for the target repository's
+    owner (GitHub Tokens are owner-scoped, so never another Admin's)."""
+    repository = request.app.state.settings.feedback_github_repo
+    if repository is None:
+        return None
+    owner = repository.split("/", 1)[0]
+    return await session.scalar(
+        select(GitHubToken).where(func.lower(GitHubToken.owner_login) == owner.lower())
+    )
+
+
+@router.get("/posting")
+async def read_posting(request: Request, session: SessionDep) -> Posting:
+    """Where Feedback is posted (`FEEDBACK_GITHUB_REPO`, null when unset:
+    the Post button is hidden) and whether this Admin holds a token for it."""
+    return Posting(
+        repository=request.app.state.settings.feedback_github_repo,
+        has_token=await _posting_token(request, session) is not None,
+    )
 
 
 async def _load(session: SessionDep, feedback_id: int) -> tuple[Feedback, str]:
@@ -155,6 +196,8 @@ async def _detail(session: SessionDep, feedback: Feedback, username: str) -> Inb
         ],
         dismissal_reason=feedback.dismissal_reason,
         resolved_at=feedback.resolved_at,
+        issue_number=feedback.issue_number,
+        issue_url=feedback.issue_url,
     )
 
 
@@ -278,5 +321,83 @@ async def reopen_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
     feedback.status = "new"
     feedback.dismissal_reason = None
     feedback.resolved_at = None
+    await session.commit()
+    return await _detail(session, feedback, username)
+
+
+KIND_LABELS = {"bug": "bug", "feature_request": "enhancement"}
+FOOTER = "Filed from tuk-tuk Feedback"
+
+
+def _issue_body(feedback: Feedback, draft: Draft) -> str:
+    """The draft, the captured context in a collapsed block, the footer.
+    Deliberately names nothing about the reporter."""
+    return (
+        f"{draft.body.rstrip()}\n\n"
+        "<details>\n<summary>Captured context</summary>\n\n"
+        f"- App version: {feedback.app_version}\n"
+        f"- Page: {feedback.route}\n"
+        f"- Browser: {feedback.user_agent}\n"
+        f"- Viewport: {feedback.viewport_width} x {feedback.viewport_height}\n"
+        f"- Sent at: {feedback.client_time.isoformat()}\n\n"
+        "</details>\n\n"
+        f"---\n{FOOTER}\n"
+    )
+
+
+@router.post("/{feedback_id}/post")
+async def post_feedback(feedback_id: int, request: Request, session: SessionDep) -> InboxDetail:
+    """Files the current draft as a GitHub Issue with the clicking Admin's
+    own token, then locks the Feedback as Posted with the issue's number
+    and URL. 409 `feedback_locked` when already Posted, `feedback_not_new`
+    when Dismissed, `feedback_posting_unavailable` without
+    `FEEDBACK_GITHUB_REPO`, `feedback_github_token_missing` without the
+    Admin's token for its owner; 403 `github_token_lacks_issues_write`
+    when GitHub refuses the write. Nothing changes on any failure."""
+    feedback, username = await _load(session, feedback_id)
+    if feedback.status == "posted":
+        raise APIError(409, "feedback_locked", "Posted Feedback can no longer be changed")
+    if feedback.status != "new":
+        raise APIError(409, "feedback_not_new", "Only New feedback can be posted")
+    repository = request.app.state.settings.feedback_github_repo
+    if repository is None:
+        raise APIError(
+            409, "feedback_posting_unavailable", "Posting to GitHub is not set up on this server"
+        )
+    token = await _posting_token(request, session)
+    if token is None:
+        raise APIError(
+            409,
+            "feedback_github_token_missing",
+            f"Add a GitHub Token for {repository.split('/', 1)[0]} to post Feedback",
+        )
+    draft = _draft_of(feedback)
+    github_source: GitHubSource = request.app.state.github_source
+    created: CreatedIssue
+    try:
+        created = await github_source.create_issue(
+            plaintext(request, token),
+            repository,
+            draft.title,
+            _issue_body(feedback, draft),
+            [KIND_LABELS[draft.kind], "needs-triage", "from-app"],
+        )
+    except GitHubTokenPermissionError as err:
+        raise APIError(
+            403,
+            "github_token_lacks_issues_write",
+            f"Your GitHub Token lacks Issues: write on {repository}",
+        ) from err
+    except TerminalGitHubSourceError as err:
+        await mark_needs_reconnect(session, token)
+        raise APIError(
+            409, "github_token_rejected", "GitHub rejected your token; reconnect it in Settings"
+        ) from err
+    except TransientGitHubSourceError as err:
+        raise github_unavailable("GitHub could not be reached; try again") from err
+    feedback.status = "posted"
+    feedback.issue_number = created.number
+    feedback.issue_url = created.url
+    feedback.resolved_at = request.app.state.clock()
     await session.commit()
     return await _detail(session, feedback, username)

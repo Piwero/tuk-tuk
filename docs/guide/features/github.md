@@ -23,7 +23,9 @@ reads one owner: your own account or one organisation.
 4. Under **Repository permissions**, set **Metadata**, **Issues** and
    **Pull requests** to **Read-only**. Leave everything else at
    **No access**.
-5. Copy the token. It starts with `github_pat_`.
+5. Copy the token. It starts with `github_pat_`. (To post Users' Feedback as
+   issues, an Admin's token also needs **Issues: Read and write** on the
+   target repository; see the [install guide](../../self-hosting/install.md).)
 6. In Tuk Tuk, open **Settings → GitHub**, paste it into **GitHub Token**
    and choose **Add token**.
 

@@ -148,6 +148,9 @@ class Feedback(Base):
     # The 90-day screenshot retention counts from here.
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     dismissal_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    # The GitHub Issue it was posted as (#617); both set when status is posted.
+    issue_number: Mapped[int | None] = mapped_column(default=None)
+    issue_url: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class FeedbackScreenshot(Base):

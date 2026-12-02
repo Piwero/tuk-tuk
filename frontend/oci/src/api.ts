@@ -276,6 +276,9 @@ export interface InboxFeedback {
   dismissal_reason: string | null;
   /** When it was dismissed or posted; null while New. */
   resolved_at: string | null;
+  /** The GitHub Issue it was posted as (#617); null until Posted. */
+  issue_number: number | null;
+  issue_url: string | null;
 }
 
 /** An inbox item opened: the original description and the captured context. */
@@ -347,11 +350,33 @@ export interface MyFeedback {
   description: string;
   dismissal_reason: string | null;
   resolved_at: string | null;
+  /** The GitHub Issue it was posted as (#617); null until Posted. */
+  issue_number: number | null;
+  issue_url: string | null;
 }
 
 /** The caller's own Feedback, newest first; open even after access is revoked. */
 export function fetchMyFeedback(): Promise<{ items: MyFeedback[] }> {
   return request("/api/v1/feedback");
+}
+
+/** Where an Admin posts Feedback (#617): `FEEDBACK_GITHUB_REPO`, null when
+ * unset (the Post button is hidden), and whether this Admin holds a GitHub
+ * Token for its owner. */
+export interface FeedbackPosting {
+  repository: string | null;
+  has_token: boolean;
+}
+
+export function fetchFeedbackPosting(): Promise<FeedbackPosting> {
+  return request("/api/v1/admin/feedback/posting");
+}
+
+/** Files the current draft as a GitHub Issue with the Admin's own token and
+ * locks the Feedback as Posted (#617). Rejects with the server's message
+ * (e.g. 403 `github_token_lacks_issues_write`). */
+export function postFeedback(id: number): Promise<InboxFeedbackDetail> {
+  return request(`/api/v1/admin/feedback/${id}/post`, { method: "POST" });
 }
 
 /** How much Feedback is still New: the Admin's badge. */

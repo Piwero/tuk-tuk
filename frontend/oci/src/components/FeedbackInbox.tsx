@@ -2,7 +2,11 @@ import "./FeedbackInbox.css";
 import { useEffect, useState } from "react";
 
 import {
+  ApiError,
   dismissFeedback,
+  type FeedbackPosting,
+  fetchFeedbackPosting,
+  postFeedback,
   type FeedbackKind,
   type FeedbackStatus,
   feedbackScreenshotUrl,
@@ -30,6 +34,31 @@ const STATUS_LABELS: Record<FeedbackStatus, string> = {
   posted: "Posted",
   dismissed: "Dismissed",
 };
+
+const IMAGE_EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+};
+
+/** The GitHub Issue a Posted Feedback became, as a link to it (#617). */
+function IssueLink({
+  number,
+  url,
+}: {
+  number: number | null;
+  url: string | null;
+}): React.JSX.Element | null {
+  if (number === null || url === null) return null;
+  return (
+    <>
+      {" "}
+      <a className="feedback-issue" href={url} target="_blank" rel="noopener noreferrer">
+        #{number}
+      </a>
+    </>
+  );
+}
 
 function formatWhen(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -104,6 +133,7 @@ function InboxList({ onOpen }: { onOpen: (id: number) => void }): React.JSX.Elem
                   <span className={`feedback-status ${item.status}`}>
                     {STATUS_LABELS[item.status]}
                   </span>
+                  <IssueLink number={item.issue_number} url={item.issue_url} />
                 </td>
               </tr>
             ))}
@@ -128,6 +158,52 @@ function InboxDetail({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [posting, setPosting] = useState<FeedbackPosting | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchFeedbackPosting().then(
+      (value) => {
+        if (!cancelled) setPosting(value);
+      },
+      () => {
+        // Posting stays hidden when its availability cannot be read.
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function post(): Promise<void> {
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await postFeedback(id);
+      setDetail({ kind: "loaded", value: updated });
+      onChanged?.();
+      if (updated.issue_url !== null) {
+        window.open(updated.issue_url, "_blank", "noopener,noreferrer");
+      }
+    } catch (failure) {
+      setError(
+        failure instanceof ApiError ? failure.message : "Couldn't post this feedback. Try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadScreenshots(detailValue: InboxFeedbackDetail): void {
+    detailValue.screenshots.forEach((shot, index) => {
+      const link = document.createElement("a");
+      link.href = feedbackScreenshotUrl(detailValue.id, shot.id);
+      link.download = `feedback-${detailValue.id}-screenshot-${index + 1}.${IMAGE_EXTENSIONS[shot.content_type] ?? "png"}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    });
+  }
 
   async function change(action: () => Promise<InboxFeedbackDetail>): Promise<void> {
     setBusy(true);
@@ -232,6 +308,40 @@ function InboxDetail({
               >
                 Dismiss
               </button>
+              {posting !== null && posting.repository !== null && (
+                <>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={busy || !posting.has_token}
+                    onClick={() => void post()}
+                  >
+                    Post to GitHub
+                  </button>
+                  <p className="feedback-hint">
+                    {posting.has_token
+                      ? `Posts the saved draft to ${posting.repository}.`
+                      : `Add a GitHub Token for ${posting.repository.split("/")[0]} in Settings, with Issues: write, to post.`}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+          {detail.value.status === "posted" && (
+            <div className="feedback-actions">
+              <p>
+                Posted as{" "}
+                <IssueLink number={detail.value.issue_number} url={detail.value.issue_url} />
+              </p>
+              {detail.value.screenshots.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => downloadScreenshots(detail.value)}
+                >
+                  Download screenshots
+                </button>
+              )}
             </div>
           )}
           {detail.value.status === "dismissed" && (
@@ -420,6 +530,7 @@ export function MyFeedbackList(): React.JSX.Element {
                 <span className={`feedback-status ${item.status}`}>
                   {STATUS_LABELS[item.status]}
                 </span>
+                <IssueLink number={item.issue_number} url={item.issue_url} />
               </p>
               <p className="feedback-description">{item.description}</p>
               {item.status === "dismissed" && item.dismissal_reason !== null && (
