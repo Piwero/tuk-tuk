@@ -11,8 +11,6 @@ import {
   updateGentleReturnSettings,
   updateActiveHoursSettings,
   updatePlanningWindowSettings,
-  fetchDatabaseStatus,
-  testDatabaseConnection,
   fetchAssistConfig,
   fetchAssistantConfig,
   fetchAssistantStatus,
@@ -40,8 +38,6 @@ import {
   type AssistConfig,
   type AssistantConfig,
   type CurrentUser,
-  type DatabaseStatus,
-  type DatabaseTestConnectionResult,
   type GoogleAccount,
   type GoogleCalendar,
   type GoogleStatus,
@@ -932,82 +928,6 @@ function PlanningWindowSettingsForm(): React.JSX.Element {
   );
 }
 
-function databaseTestConnectionMessage(result: DatabaseTestConnectionResult): string {
-  if (result.ok) {
-    const dataState = result.has_existing_data ? "already holds tuk-tuk data" : "is empty";
-    // `version` already reads "PostgreSQL 16.4" — the server sends the
-    // version, not the build banner, so don't prefix the name again.
-    return `Connected — ${result.version ?? "unknown version"}. The database ${dataState}.`;
-  }
-  return result.message ?? "The connection attempt failed.";
-}
-
-/** Settings > Database (issue #256). Read-only status plus a connection
- * probe that never switches or saves anything — the connection-url field
- * is local component state only, cleared on every mount, and the probe
- * result is never fed back into anything persisted. */
-function DatabaseSettingsForm(): React.JSX.Element {
-  const [status, setStatus] = useState<DatabaseStatus | null>(null);
-  const [connectionUrl, setConnectionUrl] = useState("");
-  const [testing, setTesting] = useState(false);
-  const [result, setResult] = useState<DatabaseTestConnectionResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void fetchDatabaseStatus().then(setStatus);
-  }, []);
-
-  async function handleTestConnection(): Promise<void> {
-    setTesting(true);
-    setResult(null);
-    setError(null);
-    try {
-      const outcome = await testDatabaseConnection(connectionUrl);
-      setResult(outcome);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The connection attempt failed.");
-    } finally {
-      setTesting(false);
-    }
-  }
-
-  return (
-    <div className="settings-field">
-      <p className="settings-hint">
-        {status === null
-          ? "Loading…"
-          : `Currently using PostgreSQL — host ${status.host ?? "unknown"}, database ${status.database ?? "unknown"}.`}
-      </p>
-      <p className="settings-hint">
-        Testing a connection here does not switch the database and does not save the address — it
-        only checks whether the server responds.
-      </p>
-      <label>
-        Connection URL
-        <input
-          type="text"
-          autoComplete="off"
-          value={connectionUrl}
-          onChange={(event) => setConnectionUrl(event.target.value)}
-          placeholder="postgresql://user:password@host:5432/database"
-        />
-      </label>
-      <button
-        className="btn-secondary"
-        type="button"
-        disabled={testing || connectionUrl.trim() === ""}
-        onClick={() => void handleTestConnection()}
-      >
-        {testing ? "Testing database connection…" : "Test database connection"}
-      </button>
-      {error !== null && <p role="alert">{error}</p>}
-      {result !== null && (
-        <p role={result.ok ? "status" : "alert"}>{databaseTestConnectionMessage(result)}</p>
-      )}
-    </div>
-  );
-}
-
 /** The Settings screen (#474): a My account tab and, for Admins only, a
  * Users tab, each at its own URL. Reads the signed-in User's account record
  * on mount, so a role change since the last visit shows on the next one. A
@@ -1098,7 +1018,6 @@ function MyAccountPanel({
   user,
   onUserChange,
 }: MyAccountPanelProps): React.JSX.Element {
-  const isAdmin = user?.is_admin === true;
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | null>(null);
   const [accounts, setAccounts] = useState<GoogleAccount[]>([]);
   // Enabled by default (issue #140) so the toggle doesn't flash off before
@@ -1288,7 +1207,6 @@ function MyAccountPanel({
             />
           )}
         </a>
-        {isAdmin && <a href="#settings-database">Database</a>}
         <a href="#settings-about">About</a>
       </nav>
       {user !== null && <ProfileCard user={user} onUserChange={onUserChange} />}
@@ -1624,15 +1542,6 @@ function MyAccountPanel({
       )}
       <section aria-label="Account and system" className="settings-group">
         <h2 className="settings-group-title">Account and system</h2>
-        {/* The instance's own database, not the User's: Admins only (#474). */}
-        {isAdmin && (
-          <section aria-label="Database" id="settings-database" className="settings-section">
-            <div className="settings-section-head">
-              <h2>Database</h2>
-            </div>
-            <DatabaseSettingsForm />
-          </section>
-        )}
         <section aria-label="About" id="settings-about" className="settings-section">
           <div className="settings-section-head">
             <h2>About</h2>

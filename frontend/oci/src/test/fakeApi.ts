@@ -3,8 +3,6 @@ import { vi } from "vitest";
 import {
   type AssistantChatTurn,
   type AssistCaptureDraft,
-  type DatabaseStatus,
-  type DatabaseTestConnectionResult,
   type GitHubTokenReadStatus,
   type GoalStatus,
   type HabitType,
@@ -730,10 +728,6 @@ export interface FakeApiState {
   missedDismissals: FakeMissedDismissal[];
   /** Every snooze sent from the missed list by key (#566), in order. */
   missedSnoozes: FakeMissedSnooze[];
-  /** Settings > Database (issue #256): the engine the fake app reports
-   * itself as running, and what the test-connection probe answers with. */
-  databaseStatus: DatabaseStatus;
-  databaseTestConnectionResult: DatabaseTestConnectionResult;
   /** Mirrors the backend's Assist status probe (ADR 0005, issue #42):
    * whether Assist is switched on and the Assistant's provider is
    * reachable. Defaults to false, matching a fresh deployment. */
@@ -1499,14 +1493,6 @@ export function installFakeApi({
   heldReminders = [],
   quietUntil = null,
   missedReminders = [],
-  databaseStatus = { engine: "postgresql", host: "localhost", database: "tuktuk" },
-  databaseTestConnectionResult = {
-    ok: true,
-    version: "PostgreSQL 16.0",
-    has_existing_data: false,
-    reason: null,
-    message: null,
-  },
   assistAvailable = false,
   assistEnabled = false,
   assistParseResult = null,
@@ -1631,11 +1617,6 @@ export function installFakeApi({
   quietUntil?: string | null;
   /** Reminders already missed, listed by the missed endpoint (issue #565). */
   missedReminders?: FakeMissedReminder[];
-  /** Settings > Database (issue #256). Defaults to a local PostgreSQL;
-   * databaseTestConnectionResult is what every
-   * test-connection POST answers with, regardless of the submitted URL. */
-  databaseStatus?: DatabaseStatus;
-  databaseTestConnectionResult?: DatabaseTestConnectionResult;
   /** The Assist availability probe's answer (ADR 0005, issue #42). */
   assistAvailable?: boolean;
   /** Assist's saved on/off switch (ADR 0005, as amended). */
@@ -1763,8 +1744,6 @@ export function installFakeApi({
     missedReminders: missedReminders.map((entry) => ({ ...entry })),
     missedDismissals: [],
     missedSnoozes: [],
-    databaseStatus: { ...databaseStatus },
-    databaseTestConnectionResult: { ...databaseTestConnectionResult },
     assistAvailable,
     assistEnabled,
     assistParseResult,
@@ -4777,16 +4756,6 @@ export function installFakeApi({
           end: input.end,
         };
         return json({ ...state.activeHours });
-      }
-    }
-    if (url.pathname === "/api/v1/settings/database") {
-      if (method === "GET") {
-        return json({ ...state.databaseStatus });
-      }
-    }
-    if (url.pathname === "/api/v1/settings/database/test-connection") {
-      if (method === "POST") {
-        return json({ ...state.databaseTestConnectionResult });
       }
     }
     if (method === "GET" && url.pathname === "/api/v1/stand-up/suggestions/today") {

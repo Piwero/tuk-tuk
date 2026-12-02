@@ -5,16 +5,11 @@ whole of a user's settings for editing). Each reads and writes the acting
 user's own settings (issue #409).
 """
 
-import asyncio
-from typing import Literal
-
-from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, field_validator, model_validator
+from fastapi import APIRouter, Request
+from pydantic import BaseModel, model_validator
 
 from app.clock_labels import is_hh_mm, minutes_of
-from app.current_user import require_admin
-from app.db import DatabaseUrl, SessionDep
-from app.db_probe import ProbeResult, is_valid_postgres_url, probe_connection
+from app.db import SessionDep
 from app.errors import APIError
 from app.models import UserSettings
 from app.quiet_hours import InvalidQuietHoursError, QuietHours
@@ -288,52 +283,3 @@ async def update_quiet_hours_settings(
     user_settings.quiet_hours_end = payload.end
     await session.commit()
     return _quiet_hours(user_settings)
-
-
-# Database status + connection probe (issue #256). Read-only: the status
-# endpoint only inspects the running app's own configured database_url
-# (never the settings table), and the test-connection endpoint only ever
-# probes a candidate URL supplied in the request body — neither can switch
-# the app's engine, and the submitted URL is never logged, stored, or
-# echoed back. Both are the instance's own concern, not a User's: Admins
-# only, and never over an API token (ADR 0018, app.middleware).
-class DatabaseStatus(BaseModel):
-    # Always "postgresql", the only engine (issue #407); kept so the response
-    # shape the Settings screen reads doesn't change.
-    engine: Literal["postgresql"] = "postgresql"
-    host: str | None
-    database: str | None
-
-
-class TestConnectionRequest(BaseModel):
-    connection_url: str
-
-    @field_validator("connection_url")
-    @classmethod
-    def _check_postgres_url(cls, value: str) -> str:
-        if not is_valid_postgres_url(value):
-            raise ValueError("connection_url must be a postgresql:// or postgresql+psycopg:// URL")
-        return value
-
-
-@router.get("/database", dependencies=[Depends(require_admin)])
-async def read_database_status(request: Request) -> DatabaseStatus:
-    url = DatabaseUrl(request.app.state.settings.database_url)
-    return DatabaseStatus(host=url.hostname, database=url.database)
-
-
-@router.post("/database/test-connection", dependencies=[Depends(require_admin)])
-async def test_database_connection(payload: TestConnectionRequest) -> ProbeResult:
-    """A pure probe — see app.db_probe. No path from here touches the
-    `settings` row or the app's own engine; validation of the URL's scheme
-    happens before this handler even runs (TestConnectionRequest), so a
-    malformed URL never reaches the connection attempt.
-
-    `probe_connection` blocks for up to its connect timeout, so it runs in a
-    thread: an unreachable host must fail only this request, not stall every
-    other one sharing the event loop.
-
-    It makes the server connect wherever it is told (server-side request
-    forgery by construction, ADR 0013), so only an Admin may run it.
-    """
-    return await asyncio.to_thread(probe_connection, payload.connection_url)

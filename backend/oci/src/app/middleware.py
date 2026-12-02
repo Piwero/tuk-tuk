@@ -106,8 +106,6 @@ TOKEN_REFUSED_ROUTES = frozenset(
         ("GET", "/api/v1/auth/google/link/callback"),
         ("POST", "/api/v1/auth/complete"),
         ("PATCH", "/api/v1/auth/me"),
-        ("GET", "/api/v1/settings/database"),
-        ("POST", "/api/v1/settings/database/test-connection"),
     }
 )
 ADMIN_PATH = "/api/v1/admin"
