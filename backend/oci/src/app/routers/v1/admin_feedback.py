@@ -14,8 +14,8 @@ from sqlalchemy import func, select
 from app.current_user import require_admin
 from app.db import SessionDep
 from app.errors import APIError, NotFoundError
-from app.models import Feedback, User
-from app.routers.v1.feedback import Viewport
+from app.models import Feedback, FeedbackScreenshot, User
+from app.routers.v1.feedback import ScreenshotRead, Viewport
 
 router = APIRouter(
     prefix="/api/v1/admin/feedback",
@@ -63,6 +63,7 @@ class InboxDetail(BaseModel):
     created_at: datetime
     description: str
     context: InboxContext
+    screenshots: list[ScreenshotRead]
     dismissal_reason: str | None
     resolved_at: datetime | None
 
@@ -128,7 +129,12 @@ async def _load(session: SessionDep, feedback_id: int) -> tuple[Feedback, str]:
     return feedback, username
 
 
-def _detail(feedback: Feedback, username: str) -> InboxDetail:
+async def _detail(session: SessionDep, feedback: Feedback, username: str) -> InboxDetail:
+    screenshots = await session.scalars(
+        select(FeedbackScreenshot)
+        .where(FeedbackScreenshot.feedback_id == feedback.id)
+        .order_by(FeedbackScreenshot.position)
+    )
     return InboxDetail(
         id=feedback.id,
         kind=feedback.kind,
@@ -143,6 +149,9 @@ def _detail(feedback: Feedback, username: str) -> InboxDetail:
             viewport=Viewport(width=feedback.viewport_width, height=feedback.viewport_height),
             client_time=feedback.client_time,
         ),
+        screenshots=[
+            ScreenshotRead(id=s.id, content_type=s.content_type, size=s.size) for s in screenshots
+        ],
         dismissal_reason=feedback.dismissal_reason,
         resolved_at=feedback.resolved_at,
     )
@@ -150,7 +159,7 @@ def _detail(feedback: Feedback, username: str) -> InboxDetail:
 
 @router.get("/{feedback_id}")
 async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
-    return _detail(*await _load(session, feedback_id))
+    return await _detail(session, *await _load(session, feedback_id))
 
 
 @router.post("/{feedback_id}/dismiss")
@@ -166,7 +175,7 @@ async def dismiss_feedback(
     feedback.dismissal_reason = (payload.reason or "").strip() or None
     feedback.resolved_at = request.app.state.clock()
     await session.commit()
-    return _detail(feedback, username)
+    return await _detail(session, feedback, username)
 
 
 @router.post("/{feedback_id}/reopen")
@@ -180,4 +189,4 @@ async def reopen_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
     feedback.dismissal_reason = None
     feedback.resolved_at = None
     await session.commit()
-    return _detail(feedback, username)
+    return await _detail(session, feedback, username)

@@ -5,6 +5,7 @@ import {
   dismissFeedback,
   type FeedbackKind,
   type FeedbackStatus,
+  feedbackScreenshotUrl,
   fetchFeedbackDetail,
   fetchFeedbackInbox,
   fetchMyFeedback,
@@ -193,6 +194,21 @@ function InboxDetail({
             <dt>Sent at</dt>
             <dd>{formatWhen(detail.value.context.client_time)}</dd>
           </dl>
+          {detail.value.screenshots.length > 0 && (
+            <>
+              <h3>Screenshots</h3>
+              <ul className="feedback-screenshots">
+                {detail.value.screenshots.map((shot, index) => (
+                  <li key={shot.id}>
+                    <img
+                      src={feedbackScreenshotUrl(detail.value.id, shot.id)}
+                      alt={`Screenshot ${index + 1}`}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {detail.value.status === "new" && (
             <div className="feedback-actions">
               <label className="feedback-reason-field">

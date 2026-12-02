@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    LargeBinary,
     String,
     Table,
     Text,
@@ -140,6 +141,24 @@ class Feedback(Base):
     # The 90-day screenshot retention counts from here.
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     dismissal_reason: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class FeedbackScreenshot(Base):
+    """An image attached to a Feedback (ADR 0023, issue #615), kept as bytes
+    in Postgres: at most 3 per Feedback, 5 MB each, PNG/JPEG/WebP. Like
+    Feedback it is not owned: the reporter and Admins may read it, checked
+    through its Feedback's `user_id`. `data` is None once purged."""
+
+    __tablename__ = "feedback_screenshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    feedback_id: Mapped[int] = mapped_column(
+        ForeignKey("feedback.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int]
+    content_type: Mapped[str] = mapped_column(String(32))
+    size: Mapped[int]
+    data: Mapped[bytes | None] = mapped_column(LargeBinary)
 
 
 class Invitation(Base):

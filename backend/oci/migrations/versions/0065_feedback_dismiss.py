@@ -2,14 +2,14 @@
 the optional reason shown to the reporter.
 
 Revision ID: 0065_feedback_dismiss
-Revises: 0063_feedback
+Revises: 0064_feedback_screenshots
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "0065_feedback_dismiss"
-down_revision = "0063_feedback"
+down_revision = "0064_feedback_screenshots"
 branch_labels = None
 depends_on = None
 

@@ -571,6 +571,8 @@ export interface FakeFeedback {
     viewport: { width: number; height: number };
     client_time: string;
   };
+  /** Images attached to it (#615); the fake keeps only their metadata. */
+  screenshots?: { id: number; content_type: string; size: number }[];
 }
 
 /** An invitation (#586), as the admin invitations API keeps it. The fake
@@ -631,6 +633,8 @@ export interface FakeApiState {
   /** Feedback sent through POST /feedback (#614), as the backend stores it. Seed
    * ten recent ones for a User to reach the rate limit. */
   feedback: FakeFeedback[];
+  /** Makes POST /feedback with screenshots fail with this error code (#615). */
+  failScreenshots?: string;
   /** Whose session the cookie carries while `loggedIn`. */
   sessionUserId: number;
   /** Every user's API tokens (#413), revoked ones included. */
@@ -1478,6 +1482,7 @@ export function installFakeApi({
   loggedIn = true,
   users = [FAKE_ADMIN],
   feedback = [],
+  failScreenshots,
   sessionUserId,
   apiTokens = [],
   googleConfigured = false,
@@ -1555,6 +1560,7 @@ export function installFakeApi({
    * setup. Defaults to FAKE_ADMIN alone. */
   users?: FakeUser[];
   feedback?: FakeFeedback[];
+  failScreenshots?: string;
   /** Whose session `loggedIn` starts with; defaults to the first user. */
   sessionUserId?: number;
   /** API tokens of any user (#413); see `fakeApiToken`. */
@@ -1703,6 +1709,7 @@ export function installFakeApi({
     loggedIn,
     users: users.map((account) => ({ ...account })),
     feedback: feedback.map((item) => ({ ...item })),
+    failScreenshots,
     sessionUserId: sessionUserId ?? users[0]?.id ?? 0,
     apiTokens: apiTokens.map((token) => ({ ...token })),
     googleConfigured,
@@ -2578,7 +2585,25 @@ export function installFakeApi({
   const handle = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input), "http://localhost");
     const method = (init?.method ?? "GET").toUpperCase();
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    // Multipart (Feedback screenshots, #615) is recorded as its JSON `payload`
+    // plus the files' metadata, so tests read it like any other body.
+    const uploads: File[] =
+      init?.body instanceof FormData
+        ? init.body.getAll("screenshots").filter((part): part is File => part instanceof File)
+        : [];
+    const body =
+      init?.body instanceof FormData
+        ? {
+            ...JSON.parse(String(init.body.get("payload"))),
+            screenshots: uploads.map((file) => ({
+              name: file.name,
+              type: file.type,
+              size: file.size,
+            })),
+          }
+        : init?.body
+          ? JSON.parse(String(init.body))
+          : undefined;
     state.requests.push({ method, url: url.pathname + url.search, body });
     if (method === "GET" && state.readGate?.match(url.pathname) === true) {
       await state.readGate.gate;
@@ -2888,6 +2913,7 @@ export function installFakeApi({
             created_at: item.created_at,
             description: item.description,
             context: item.context,
+            screenshots: item.screenshots ?? [],
             dismissal_reason: item.dismissal_reason ?? null,
             resolved_at: item.resolved_at ?? null,
           });
@@ -2953,6 +2979,12 @@ export function installFakeApi({
           403,
         );
       }
+      if (uploads.length > 0 && state.failScreenshots !== undefined) {
+        return json(
+          { error: { code: state.failScreenshots, message: "Screenshots refused" } },
+          422,
+        );
+      }
       const sent = body as Omit<FakeFeedback, "id" | "user_id" | "status" | "created_at">;
       const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
       const recent = state.feedback.filter(
@@ -2972,10 +3004,21 @@ export function installFakeApi({
         kind: sent.kind,
         description: sent.description,
         context: sent.context,
+        screenshots: uploads.map((file, index) => ({
+          id: index + 1,
+          content_type: file.type,
+          size: file.size,
+        })),
       };
       state.feedback.push(stored);
       return json(
-        { id: stored.id, kind: stored.kind, status: stored.status, created_at: stored.created_at },
+        {
+          id: stored.id,
+          kind: stored.kind,
+          status: stored.status,
+          created_at: stored.created_at,
+          screenshots: stored.screenshots,
+        },
         201,
       );
     }

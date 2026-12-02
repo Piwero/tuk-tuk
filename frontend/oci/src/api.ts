@@ -150,10 +150,10 @@ export function onUnauthorized(listener: UnauthorizedListener): () => void {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...init,
-  });
+  // A multipart body needs the browser's own Content-Type (with its boundary).
+  const headers: HeadersInit =
+    init?.body instanceof FormData ? {} : { "Content-Type": "application/json" };
+  const response = await fetch(`${BASE_URL}${path}`, { headers, ...init });
   if (!response.ok) {
     const body = (await response.json()) as ApiErrorBody;
     if (response.status === 401 && path !== LOGIN_PATH && path !== SETUP_PATH) {
@@ -225,10 +225,35 @@ export interface NewFeedback {
   };
 }
 
-/** Sends Feedback (#614). Rejects 403 `feedback_not_allowed` without access
- * and 429 `feedback_rate_limited` after 10 in a rolling 24 hours. */
-export function sendFeedback(input: NewFeedback): Promise<void> {
-  return request("/api/v1/feedback", { method: "POST", body: JSON.stringify(input) });
+/** The most screenshots, and the largest, one Feedback takes (#615). */
+export const MAX_SCREENSHOTS = 3;
+export const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
+export const SCREENSHOT_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+/** Sends Feedback (#614), with screenshots (#615) as multipart. Rejects 403
+ * `feedback_not_allowed` without access, 429 `feedback_rate_limited` after
+ * 10 in a rolling 24 hours, and for screenshots 422 `too_many_screenshots` /
+ * `screenshot_type_not_allowed` or 413 `screenshot_too_large`. */
+export function sendFeedback(input: NewFeedback, screenshots: File[] = []): Promise<void> {
+  if (screenshots.length === 0) {
+    return request("/api/v1/feedback", { method: "POST", body: JSON.stringify(input) });
+  }
+  const form = new FormData();
+  form.append("payload", JSON.stringify(input));
+  for (const file of screenshots) form.append("screenshots", file, file.name);
+  return request("/api/v1/feedback", { method: "POST", body: form });
+}
+
+/** An image attached to a Feedback. */
+export interface FeedbackScreenshot {
+  id: number;
+  content_type: string;
+  size: number;
+}
+
+/** Where a screenshot is served: only to the reporter and Admins. */
+export function feedbackScreenshotUrl(feedbackId: number, screenshotId: number): string {
+  return `${BASE_URL}/api/v1/feedback/${feedbackId}/screenshots/${screenshotId}`;
 }
 
 /** Where a Feedback stands (ADR 0023). */
@@ -257,6 +282,7 @@ export interface InboxFeedback {
 export interface InboxFeedbackDetail extends Omit<InboxFeedback, "preview"> {
   description: string;
   context: NewFeedback["context"];
+  screenshots: FeedbackScreenshot[];
 }
 
 /** Every User's Feedback, newest first (Admin only; 403 `admin_required`). */

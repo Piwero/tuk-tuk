@@ -26,6 +26,15 @@ for (const path of ["nginx.conf", "../chart/configmap.yaml"]) {
     }
   });
 
+  test(`${path} lets Feedback screenshots through (3 x 5 MB) and previews them`, () => {
+    const api = config.match(/location \/api\/ \{([^}]+)\}/)?.[1];
+    assert.ok(api, "/api/ location missing");
+    const limit = api.match(/client_max_body_size (\d+)m;/);
+    assert.ok(limit, "client_max_body_size missing from /api/");
+    assert.ok(Number(limit[1]) >= 16, "body limit too small for 3 x 5 MB plus overhead");
+    assert.ok(directive(policy, "img-src").includes("blob:"), "blob: missing from img-src");
+  });
+
   test(`${path} serves fonts from the instance only`, () => {
     assert.doesNotMatch(policy, FONT_HOSTS);
     assert.deepEqual(directive(policy, "font-src"), ["font-src", "'self'"]);
