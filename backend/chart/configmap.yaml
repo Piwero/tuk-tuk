@@ -16,5 +16,5 @@ data:
   # must include every origin the app is actually served from.
   CORS_ORIGINS: '["https://${TUK_TUK_HOSTNAME}", "https://tuk-tuk.your-tailnet.ts.net"]'
   # DATABASE_URL is deliberately absent: it carries a credential, so it comes
-  # only from the tuk-tuk-db Secret (db-onepassworditem.yaml), and PostgreSQL
+  # only from the tuk-tuk-db Secret (gitops-homelab-private apps/platform/tuk-tuk/backend-db-onepassworditem.yaml), and PostgreSQL
   # is the only engine (ADR 0017).

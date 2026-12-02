@@ -15,11 +15,14 @@ token. Setup, migration from per-user pods, rollback and cleanup are in
 | File                                        | Kind                          | Purpose                                                                                  |
 | ------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------- |
 | `configmap.yaml`                            | ConfigMap                     | `TUK_BASE_URL`, pointing at the in-cluster backend Service (`mcp-config`)                |
-| `mcp-onepassworditem.yaml`                  | OnePasswordItem               | **Obsolete**, kept until the approved cleanup: the pre-#525 credentials (`tuk-tuk-mcp`)  |
 | `imagerepository.yaml` / `imagepolicy.yaml` | ImageRepository / ImagePolicy | Scans GHCR for new semver `mcp` images                                                   |
 | `deployment.yaml`                           | Deployment                    | Runs `ghcr.io/piwero/tuk-tuk/mcp`: one replica, non-root, `/health` probes               |
 | `service.yaml`                              | Service                       | ClusterIP on port 8901                                                                   |
-| `tailscale-ingress.yaml`                    | Ingress                       | Exposes the server on the tailnet as `tuk-tuk-mcp`, Funnel off                           |
+
+The Namespace, 1Password items, Traefik routes, Tailscale Ingresses and egress Service, and the image
+automation's GitRepository are not in this chart: Flux applies it as a ServiceAccount confined to the
+`tuk-tuk` namespace (supernova-meta#363). They live in gitops-homelab-private `apps/platform/tuk-tuk/`
+(files prefixed `backend-`, `frontend-`, `mcp-`), merged by the owner with a signed commit.
 
 There is no `namespace.yaml`, `ghcr-onepassworditem.yaml`, `git-onepassworditem.yaml`,
 `gitrepository.yaml` or `imageupdateautomation.yaml`: the backend chart already

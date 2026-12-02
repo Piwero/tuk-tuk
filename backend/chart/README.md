@@ -6,22 +6,16 @@ Kustomize chart for the FastAPI backend. Targets the `tuk-tuk` namespace.
 
 | File                                        | Kind                          | Purpose                                                                               |
 | ------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
-| `namespace.yaml`                            | Namespace                     | Creates the `tuk-tuk` namespace                                                       |
 | `configmap.yaml`                            | ConfigMap                     | Runtime config (`BACKEND_LOG_LEVEL`, `CORS_ORIGINS`)                                  |
 | `pvc.yaml`                                  | PersistentVolumeClaim         | Holds the pre-PostgreSQL SQLite file from the cutover; no longer read                 |
-| `ghcr-onepassworditem.yaml`                 | OnePasswordItem               | Syncs the GHCR image-pull secret (`tuk-tuk-ghcr`)                                     |
-| `git-onepassworditem.yaml`                  | OnePasswordItem               | Syncs Git credentials for Flux image automation (`tuk-tuk-git-auth`)                  |
-| `auth-onepassworditem.yaml`                 | OnePasswordItem               | Syncs the backend auth secrets — session signing key + password hash (`tuk-tuk-auth`) |
-| `google-onepassworditem.yaml`               | OnePasswordItem               | Syncs the Google Calendar integration's secrets, if enabled (`tuk-tuk-google`)        |
-| `sso-onepassworditem.yaml`                  | OnePasswordItem               | Syncs the shared Google client and SMTP for invite-only Google sign-in (`tuk-tuk-sso`) |
-| `db-onepassworditem.yaml`                   | OnePasswordItem               | Syncs the PostgreSQL `DATABASE_URL` (`tuk-tuk-db`, required) — ADR 0017               |
-| `postgres-egress-service.yaml`              | Service (ExternalName)        | Tailnet egress to `postgres-supernova` as `postgres.tuk-tuk.svc.cluster.local`        |
-| `gitrepository.yaml`                        | GitRepository                 | Flux source used by image automation                                                  |
 | `imagerepository.yaml` / `imagepolicy.yaml` | ImageRepository / ImagePolicy | Scans GHCR for new semver backend images                                              |
-| `imageupdateautomation.yaml`                | ImageUpdateAutomation         | Commits image bumps back to `main` (covers both charts)                               |
 | `deployment.yaml`                           | Deployment                    | Runs `ghcr.io/piwero/tuk-tuk/backend`                                                 |
 | `service.yaml`                              | Service                       | ClusterIP on port 8900, referenced by the frontend nginx proxy                        |
-| `tailscale-ingress.yaml`                    | Ingress                       | Exposes the API on the tailnet as `tuk-tuk-backend`                                   |
+
+The Namespace, 1Password items, Traefik routes, Tailscale Ingresses and egress Service, and the image
+automation's GitRepository are not in this chart: Flux applies it as a ServiceAccount confined to the
+`tuk-tuk` namespace (supernova-meta#363). They live in gitops-homelab-private `apps/platform/tuk-tuk/`
+(files prefixed `backend-`, `frontend-`, `mcp-`), merged by the owner with a signed commit.
 
 ## Variables
 
@@ -156,7 +150,7 @@ invitations, and Google Calendar without each User's own Google Cloud
 client. Like `tuk-tuk-google`, its `secretRef` is `optional: true`: without
 it the app keeps password sign-in only. Create a `tuk-tuk-sso` item in the
 same vault as `tuk-tuk-auth` with the fields listed in
-`sso-onepassworditem.yaml`, then restart the pod. The field labels must
+gitops-homelab-private `apps/platform/tuk-tuk/backend-sso-onepassworditem.yaml`, then restart the pod. The field labels must
 match `app.config.Settings` exactly (`GOOGLE_OAUTH_CLIENT_ID`,
 `GOOGLE_OAUTH_CLIENT_SECRET`, `SMTP_*`).
 
@@ -227,7 +221,7 @@ kubectl -n tuk-tuk rollout restart deployment/backend
 
 PostgreSQL only ([ADR 0017](../../docs/adr/0017-postgres-only-tests-on-testcontainers.md)).
 Prod uses the shared `postgres-supernova` server on the tailnet, reached
-through `postgres-egress-service.yaml` as
+through gitops-homelab-private `apps/platform/tuk-tuk/backend-postgres-egress-service.yaml` as
 `postgres.tuk-tuk.svc.cluster.local:5432`.
 
 `DATABASE_URL` reaches the backend only from the `tuk-tuk-db` Secret, synced

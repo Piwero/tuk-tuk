@@ -1,11 +1,14 @@
+# Workloads only (supernova-meta#363, specs/gitops-push-route.md): Flux applies this
+# chart as a ServiceAccount confined to namespace tuk-tuk. The Namespace,
+# 1Password items, Traefik routes, Tailscale Ingresses and egress Service, and the
+# image automation's GitRepository live in gitops-homelab-private
+# apps/platform/tuk-tuk; change them there.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: tuk-tuk
 resources:
-  - namespace.yaml
   - configmap.yaml
   - imagerepository.yaml
   - imagepolicy.yaml
   - deployment.yaml
   - service.yaml
-  - tailscale-ingress.yaml
