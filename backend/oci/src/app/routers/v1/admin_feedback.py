@@ -7,13 +7,13 @@ of them sit behind `require_admin`. Read-only in this slice.
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.current_user import require_admin
 from app.db import SessionDep
-from app.errors import NotFoundError
+from app.errors import APIError, NotFoundError
 from app.models import Feedback, User
 from app.routers.v1.feedback import Viewport
 
@@ -24,6 +24,7 @@ router = APIRouter(
 )
 
 PREVIEW_LENGTH = 140
+MAX_REASON_LENGTH = 1000
 
 
 class Reporter(BaseModel):
@@ -46,6 +47,8 @@ class InboxItem(BaseModel):
     reporter: Reporter
     created_at: datetime
     preview: str
+    dismissal_reason: str | None
+    resolved_at: datetime | None
 
 
 class InboxList(BaseModel):
@@ -60,6 +63,12 @@ class InboxDetail(BaseModel):
     created_at: datetime
     description: str
     context: InboxContext
+    dismissal_reason: str | None
+    resolved_at: datetime | None
+
+
+class Dismissal(BaseModel):
+    reason: str | None = Field(default=None, max_length=MAX_REASON_LENGTH)
 
 
 class NewCount(BaseModel):
@@ -88,6 +97,8 @@ async def list_feedback(session: SessionDep) -> InboxList:
                 reporter=Reporter(id=feedback.user_id, username=username),
                 created_at=feedback.created_at,
                 preview=_preview(feedback.description),
+                dismissal_reason=feedback.dismissal_reason,
+                resolved_at=feedback.resolved_at,
             )
             for feedback, username in rows
         ]
@@ -103,8 +114,7 @@ async def count_new(session: SessionDep) -> NewCount:
     return NewCount(new=new or 0)
 
 
-@router.get("/{feedback_id}")
-async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
+async def _load(session: SessionDep, feedback_id: int) -> tuple[Feedback, str]:
     row = (
         await session.execute(
             select(Feedback, User.username)
@@ -115,6 +125,10 @@ async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
     if row is None:
         raise NotFoundError("Feedback not found")
     feedback, username = row
+    return feedback, username
+
+
+def _detail(feedback: Feedback, username: str) -> InboxDetail:
     return InboxDetail(
         id=feedback.id,
         kind=feedback.kind,
@@ -129,4 +143,41 @@ async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
             viewport=Viewport(width=feedback.viewport_width, height=feedback.viewport_height),
             client_time=feedback.client_time,
         ),
+        dismissal_reason=feedback.dismissal_reason,
+        resolved_at=feedback.resolved_at,
     )
+
+
+@router.get("/{feedback_id}")
+async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
+    return _detail(*await _load(session, feedback_id))
+
+
+@router.post("/{feedback_id}/dismiss")
+async def dismiss_feedback(
+    feedback_id: int, payload: Dismissal, request: Request, session: SessionDep
+) -> InboxDetail:
+    """New -> Dismissed, with an optional reason the reporter sees. 409
+    `feedback_not_new` when it is already Dismissed or Posted (locked)."""
+    feedback, username = await _load(session, feedback_id)
+    if feedback.status != "new":
+        raise APIError(409, "feedback_not_new", "Only New feedback can be dismissed")
+    feedback.status = "dismissed"
+    feedback.dismissal_reason = (payload.reason or "").strip() or None
+    feedback.resolved_at = request.app.state.clock()
+    await session.commit()
+    return _detail(feedback, username)
+
+
+@router.post("/{feedback_id}/reopen")
+async def reopen_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
+    """Dismissed -> New, forgetting the dismissal. 409
+    `feedback_not_dismissed` otherwise (a Posted item stays locked)."""
+    feedback, username = await _load(session, feedback_id)
+    if feedback.status != "dismissed":
+        raise APIError(409, "feedback_not_dismissed", "Only dismissed feedback can be reopened")
+    feedback.status = "new"
+    feedback.dismissal_reason = None
+    feedback.resolved_at = None
+    await session.commit()
+    return _detail(feedback, username)

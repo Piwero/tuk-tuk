@@ -60,6 +60,35 @@ class FeedbackSent(BaseModel):
     created_at: datetime
 
 
+class MyFeedbackItem(BaseModel):
+    id: int
+    kind: str
+    status: str
+    created_at: datetime
+    description: str
+    dismissal_reason: str | None
+    resolved_at: datetime | None
+
+
+class MyFeedbackList(BaseModel):
+    items: list[MyFeedbackItem]
+
+
+@router.get("")
+async def list_my_feedback(session: SessionDep, user: CurrentUserDep) -> MyFeedbackList:
+    """The signed-in User's own Feedback, newest first. Read-only, and open
+    to a User whose access was revoked. Feedback is not owner-filtered, so
+    this filters on `user_id` explicitly."""
+    rows = await session.scalars(
+        select(Feedback)
+        .where(Feedback.user_id == user.id)
+        .order_by(Feedback.created_at.desc(), Feedback.id.desc())
+    )
+    return MyFeedbackList(
+        items=[MyFeedbackItem.model_validate(row, from_attributes=True) for row in rows]
+    )
+
+
 @router.post("", status_code=201)
 async def send_feedback(
     payload: FeedbackCreate, request: Request, session: SessionDep, user: CurrentUserDep
