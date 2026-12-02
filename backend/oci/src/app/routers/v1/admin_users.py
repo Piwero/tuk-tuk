@@ -16,7 +16,15 @@ from app.auth import password_hasher
 from app.current_user import AdminDep, require_admin
 from app.db import Base, SessionDep
 from app.errors import APIError, NotFoundError
-from app.models import ApiToken, Feedback, Invitation, OwnedMixin, User, UserSettings
+from app.models import (
+    ApiToken,
+    Feedback,
+    FeedbackScreenshot,
+    Invitation,
+    OwnedMixin,
+    User,
+    UserSettings,
+)
 from app.ownership import acting_as
 from app.schemas import Page
 from app.users import (
@@ -250,6 +258,13 @@ async def delete_account(
             if table in owned_models:
                 await session.execute(delete(owned_models[table]))
     # Feedback is not owned (ADR 0023), so the sweep above does not reach it.
+    await session.execute(
+        delete(FeedbackScreenshot).where(
+            FeedbackScreenshot.feedback_id.in_(
+                select(Feedback.id).where(Feedback.user_id == user_id)
+            )
+        )
+    )
     await session.execute(delete(Feedback).where(Feedback.user_id == user_id))
     await session.execute(delete(UserSettings).where(UserSettings.user_id == user_id))
     await session.execute(delete(User).where(User.id == user_id))
