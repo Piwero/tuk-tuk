@@ -1,12 +1,16 @@
-"""The Assist availability probe (ADR 0005; issue #42).
+"""The Assist on/off switch and availability probe (ADR 0005, as amended).
+
+Assist has no provider of its own: it rides on the Assistant's configured
+provider and model (ADR 0009), and the only thing it stores is whether the
+user has turned it on. It is off until they do.
 
 Assist is invisible when absent: the status endpoint is how the frontend
 asks, on load and on every window refocus, whether it's safe to render any
-AI affordance. It must never error — an unset, unreachable, or
-model-missing Ollama all collapse to the same `available: false`.
+AI affordance. It must never error — Assist switched off, the Assistant
+unconfigured, or its provider unreachable all collapse to the same
+`available: false`.
 """
 
-import json
 import socket
 import threading
 from collections.abc import Iterator
@@ -20,14 +24,16 @@ from app.config import Settings
 from app.main import create_app
 from tests.conftest import FakeClock, log_in_admin
 
+_API_KEY = "test-api-key"
 
-class _TagsHandler(BaseHTTPRequestHandler):
+
+class _ModelsHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
-        if self.path != "/api/tags":
+        if self.path != "/models" or self.headers.get("Authorization") != f"Bearer {_API_KEY}":
             self.send_response(404)
             self.end_headers()
             return
-        body = json.dumps(self.server.tags_response).encode()  # type: ignore[attr-defined]
+        body = b'{"data": []}'
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -38,16 +44,13 @@ class _TagsHandler(BaseHTTPRequestHandler):
         pass
 
 
-class StubOllama:
-    """A real HTTP server on localhost standing in for Ollama's `/api/tags`
-    — the seam issue #42 asks for: point `assist_ollama_base_url` at this
-    instead of mocking the transport, so the test exercises the real
-    outbound httpx call.
-    """
+class StubProvider:
+    """A real HTTP server standing in for the Assistant's OpenAI-compatible
+    provider's `GET /models`, so the probe exercises the real outbound
+    httpx call rather than a mocked transport."""
 
     def __init__(self) -> None:
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _TagsHandler)
-        self._server.tags_response = {"models": []}  # type: ignore[attr-defined]
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _ModelsHandler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
 
@@ -56,24 +59,19 @@ class StubOllama:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}"
 
-    def set_installed_models(self, names: list[str]) -> None:
-        self._server.tags_response = {"models": [{"name": n} for n in names]}  # type: ignore[attr-defined]
-
     def stop(self) -> None:
         self._server.shutdown()
         self._thread.join()
 
 
 @pytest.fixture
-def stub_ollama() -> Iterator[StubOllama]:
-    stub = StubOllama()
+def stub_provider() -> Iterator[StubProvider]:
+    stub = StubProvider()
     yield stub
     stub.stop()
 
 
 def _closed_port_url() -> str:
-    """A `http://127.0.0.1:<port>` nothing is listening on, so a connection
-    to it is refused immediately — simulates Ollama simply not running."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -82,17 +80,28 @@ def _closed_port_url() -> str:
 
 
 @contextmanager
-def make_client(
-    database_url: str, fake_clock: FakeClock, **overrides: object
-) -> Iterator[TestClient]:
-    app = create_app(Settings(database_url=database_url, **overrides), clock=fake_clock)  # type: ignore[arg-type]
+def make_client(database_url: str, fake_clock: FakeClock) -> Iterator[TestClient]:
+    app = create_app(Settings(database_url=database_url), clock=fake_clock)
     with TestClient(app) as test_client:
         log_in_admin(test_client)
         yield test_client
 
 
+def _configure_assistant(client: TestClient, base_url: str) -> None:
+    response = client.put(
+        "/api/v1/assistant/config",
+        json={"base_url": base_url, "model": "gpt-4o-mini", "api_key": _API_KEY},
+    )
+    assert response.status_code == 200, response.text
+
+
+def _set_enabled(client: TestClient, enabled: bool) -> None:
+    response = client.put("/api/v1/assist/config", json={"enabled": enabled})
+    assert response.status_code == 200, response.text
+
+
 class TestAssistStatus:
-    def test_unavailable_when_settings_are_unset(
+    def test_unavailable_when_nothing_is_set_up(
         self, database_url: str, fake_clock: FakeClock
     ) -> None:
         with make_client(database_url, fake_clock) as client:
@@ -101,175 +110,99 @@ class TestAssistStatus:
         assert response.status_code == 200
         assert response.json() == {"available": False}
 
-    def test_unavailable_when_ollama_is_unreachable(
+    def test_unavailable_while_switched_off_even_with_a_reachable_assistant(
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
+    ) -> None:
+        with make_client(database_url, fake_clock) as client:
+            _configure_assistant(client, stub_provider.base_url)
+            response = client.get("/api/v1/assist/status")
+
+        assert response.json() == {"available": False}
+
+    def test_unavailable_when_switched_on_without_an_assistant_provider(
         self, database_url: str, fake_clock: FakeClock
     ) -> None:
-        with make_client(
-            database_url,
-            fake_clock,
-            assist_ollama_base_url=_closed_port_url(),
-            assist_model="qwen3:14b",
-        ) as client:
+        with make_client(database_url, fake_clock) as client:
+            _set_enabled(client, True)
             response = client.get("/api/v1/assist/status")
 
-        assert response.status_code == 200
         assert response.json() == {"available": False}
 
-    def test_unavailable_when_model_is_not_installed(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+    def test_unavailable_when_the_assistant_provider_is_unreachable(
+        self, database_url: str, fake_clock: FakeClock
     ) -> None:
-        stub_ollama.set_installed_models(["llama3:8b"])
-        with make_client(
-            database_url,
-            fake_clock,
-            assist_ollama_base_url=stub_ollama.base_url,
-            assist_model="qwen3:14b",
-        ) as client:
+        with make_client(database_url, fake_clock) as client:
+            _configure_assistant(client, _closed_port_url())
+            _set_enabled(client, True)
             response = client.get("/api/v1/assist/status")
 
-        assert response.status_code == 200
         assert response.json() == {"available": False}
 
-    def test_available_when_ollama_is_reachable_and_model_is_installed(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+    def test_available_when_switched_on_and_the_assistant_provider_is_reachable(
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_installed_models(["llama3:8b", "qwen3:14b"])
-        with make_client(
-            database_url,
-            fake_clock,
-            assist_ollama_base_url=stub_ollama.base_url,
-            assist_model="qwen3:14b",
-        ) as client:
+        with make_client(database_url, fake_clock) as client:
+            _configure_assistant(client, stub_provider.base_url)
+            _set_enabled(client, True)
             response = client.get("/api/v1/assist/status")
 
-        assert response.status_code == 200
         assert response.json() == {"available": True}
 
-    def test_reflects_config_saved_through_the_settings_endpoint(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+    def test_hiding_the_assistant_section_does_not_switch_assist_off(
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        """The Settings UI's Test button is just this endpoint, called
-        after Save — proving a saved config (not an env var) is what
-        status now answers against."""
-        stub_ollama.set_installed_models(["qwen3:14b"])
         with make_client(database_url, fake_clock) as client:
-            save = client.put(
-                "/api/v1/assist/config",
-                json={"ollama_base_url": stub_ollama.base_url, "model": "qwen3:14b"},
-            )
-            assert save.status_code == 200, save.text
-
+            _configure_assistant(client, stub_provider.base_url)
+            _set_enabled(client, True)
+            sections = client.get("/api/v1/settings/sections").json()
+            client.put("/api/v1/settings/sections", json={**sections, "assistant": False})
             response = client.get("/api/v1/assist/status")
 
-        assert response.status_code == 200
         assert response.json() == {"available": True}
 
 
 class TestAssistConfig:
-    def test_reads_unset_config_as_nulls(self, database_url: str, fake_clock: FakeClock) -> None:
+    def test_is_off_by_default(self, database_url: str, fake_clock: FakeClock) -> None:
         with make_client(database_url, fake_clock) as client:
             response = client.get("/api/v1/assist/config")
 
         assert response.status_code == 200
-        assert response.json() == {"ollama_base_url": None, "model": None}
+        assert response.json() == {"enabled": False}
 
-    def test_saves_both_fields(self, database_url: str, fake_clock: FakeClock) -> None:
+    def test_switching_on_and_off_is_saved(self, database_url: str, fake_clock: FakeClock) -> None:
         with make_client(database_url, fake_clock) as client:
-            response = client.put(
-                "/api/v1/assist/config",
-                json={"ollama_base_url": "http://localhost:11434", "model": "qwen3:14b"},
-            )
+            on = client.put("/api/v1/assist/config", json={"enabled": True})
+            read_on = client.get("/api/v1/assist/config")
+            off = client.put("/api/v1/assist/config", json={"enabled": False})
+            read_off = client.get("/api/v1/assist/config")
 
-        assert response.status_code == 200
-        assert response.json() == {
-            "ollama_base_url": "http://localhost:11434",
-            "model": "qwen3:14b",
-        }
+        assert on.json() == read_on.json() == {"enabled": True}
+        assert off.json() == read_off.json() == {"enabled": False}
 
-    def test_a_field_omitted_from_the_update_is_left_unchanged(
-        self, database_url: str, fake_clock: FakeClock
-    ) -> None:
+    def test_enabled_is_required(self, database_url: str, fake_clock: FakeClock) -> None:
         with make_client(database_url, fake_clock) as client:
-            client.put(
-                "/api/v1/assist/config",
-                json={"ollama_base_url": "http://localhost:11434", "model": "qwen3:14b"},
-            )
-
-            response = client.put("/api/v1/assist/config", json={"model": "llama3:8b"})
-
-        assert response.status_code == 200
-        assert response.json() == {
-            "ollama_base_url": "http://localhost:11434",
-            "model": "llama3:8b",
-        }
-
-    def test_an_explicit_null_is_rejected_rather_than_clearing_the_field(
-        self, database_url: str, fake_clock: FakeClock
-    ) -> None:
-        with make_client(database_url, fake_clock) as client:
-            response = client.put("/api/v1/assist/config", json={"ollama_base_url": None})
+            response = client.put("/api/v1/assist/config", json={})
 
         assert response.status_code == 422
 
-    def test_delete_clears_both_fields(self, database_url: str, fake_clock: FakeClock) -> None:
-        with make_client(database_url, fake_clock) as client:
-            client.put(
-                "/api/v1/assist/config",
-                json={"ollama_base_url": "http://localhost:11434", "model": "qwen3:14b"},
-            )
-
-            delete_response = client.delete("/api/v1/assist/config")
-            read_response = client.get("/api/v1/assist/config")
-
-        assert delete_response.status_code == 204
-        assert read_response.json() == {"ollama_base_url": None, "model": None}
-
-
-class TestAssistModels:
-    def test_lists_installed_models_sorted_for_a_url_passed_as_a_query_param(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+    def test_switching_assist_never_touches_the_assistants_configuration(
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        """Queries a base URL directly — not the saved config — so
-        Settings' dropdown can list models for a URL just typed but not
-        yet saved."""
-        stub_ollama.set_installed_models(["qwen3:14b", "llama3:8b"])
         with make_client(database_url, fake_clock) as client:
-            response = client.get(
-                "/api/v1/assist/models", params={"base_url": stub_ollama.base_url}
-            )
+            _configure_assistant(client, stub_provider.base_url)
+            before = client.get("/api/v1/assistant/config").json()
+            _set_enabled(client, True)
+            _set_enabled(client, False)
+            after = client.get("/api/v1/assistant/config").json()
 
-        assert response.status_code == 200
-        assert response.json() == {"models": ["llama3:8b", "qwen3:14b"]}
+        assert after == before
 
-    def test_falls_back_to_the_saved_base_url_when_none_is_passed(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
-    ) -> None:
-        stub_ollama.set_installed_models(["qwen3:14b"])
-        with make_client(database_url, fake_clock) as client:
-            client.put(
-                "/api/v1/assist/config",
-                json={"ollama_base_url": stub_ollama.base_url, "model": "qwen3:14b"},
-            )
-
-            response = client.get("/api/v1/assist/models")
-
-        assert response.status_code == 200
-        assert response.json() == {"models": ["qwen3:14b"]}
-
-    def test_answers_an_empty_list_rather_than_an_error_when_unreachable(
+    def test_there_is_no_separate_provider_or_model_to_configure(
         self, database_url: str, fake_clock: FakeClock
     ) -> None:
         with make_client(database_url, fake_clock) as client:
-            response = client.get("/api/v1/assist/models", params={"base_url": _closed_port_url()})
+            models = client.get("/api/v1/assist/models")
+            remove = client.delete("/api/v1/assist/config")
 
-        assert response.status_code == 200
-        assert response.json() == {"models": []}
-
-    def test_answers_an_empty_list_when_no_base_url_is_known_at_all(
-        self, database_url: str, fake_clock: FakeClock
-    ) -> None:
-        with make_client(database_url, fake_clock) as client:
-            response = client.get("/api/v1/assist/models")
-
-        assert response.status_code == 200
-        assert response.json() == {"models": []}
+        assert models.status_code in (404, 405)
+        assert remove.status_code == 405

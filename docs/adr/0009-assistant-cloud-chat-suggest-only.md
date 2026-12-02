@@ -8,7 +8,8 @@ inference always runs locally, and that open-ended chat and multi-step
 planning are out of scope — for one new surface only. Every other clause
 of that ADR, including suggest-only and persists-nothing, is not merely
 preserved here but strengthened. Quick-Add's Assisted Capture is untouched
-and stays local.
+and stays local. ([0022](0022-assist-shares-the-assistants-provider.md)
+later moves Assisted Capture onto this provider.)
 
 ## Context
 
@@ -205,7 +206,8 @@ changes Voice Assistant confirmation or retry rules.
   for. Multi-step planning over a dozen entity types is where a
   14B-class model degrades hardest, and shipping a day-planner that
   frequently plans badly is worse than shipping none.
-- **One provider setting for the whole Assist family.** Rejected — it
+- **One provider setting for the whole Assist family.** Rejected here;
+  reversed by [0022](0022-assist-shares-the-assistants-provider.md). It
   buys a simpler Settings screen at the cost of routing every Quick-Add
   through a metered network call with a four-second blocking budget. The
   two surfaces have different latency, failure, and privacy constraints;

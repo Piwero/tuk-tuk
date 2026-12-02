@@ -2,10 +2,9 @@
 #185) — the foundation every later Assistant slice rides on, mirroring what
 `assist.py` does for Assisted Capture.
 
-Entirely independent of Assisted Capture's configuration: this router never
-reads `assist_ollama_base_url` / `assist_model`, and nothing here changes
-Assisted Capture's behavior, prompt, or settings. Unlike the Ollama base
-URL, the API key *is* a credential and is encrypted at rest under
+Assisted Capture (`assist.py`) has no provider of its own and calls the
+provider configured here, gated by its own on/off switch; nothing in this
+router reads that switch. The API key is a credential and is encrypted at rest under
 `APP_MASTER_KEY` (ADR 0008) and write-only in the API — the read endpoint
 reports whether it's set, never its value, exactly as the Google client
 secret does.

@@ -239,16 +239,10 @@ class TestVoiceSettingsArePerUser:
 class TestEverythingElseIsPerUser:
     def test_assist_config(self, two_users: tuple[TestClient, int]) -> None:
         client, ben = two_users
-        client.put(
-            "/api/v1/assist/config",
-            json={"ollama_base_url": "http://ollama:11434", "model": "qwen3:14b"},
-        )
+        client.put("/api/v1/assist/config", json={"enabled": True})
 
         with acting_as(client, ben):
-            assert client.get("/api/v1/assist/config").json() == {
-                "ollama_base_url": None,
-                "model": None,
-            }
+            assert client.get("/api/v1/assist/config").json() == {"enabled": False}
 
     def test_section_toggles_stand_up_and_active_hours(
         self, two_users: tuple[TestClient, int]

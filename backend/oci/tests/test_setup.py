@@ -275,39 +275,6 @@ class TestUpgradeImport:
         assert row.google_client_id is None
         assert row.encrypted_google_client_secret is None
 
-    def test_assist_settings_are_imported_onto_the_first_admin(
-        self, database_url: str, fake_clock: FakeClock
-    ) -> None:
-        with fresh_client(
-            database_url,
-            fake_clock,
-            assist_ollama_base_url="http://localhost:11434",
-            assist_model="qwen3:14b",
-        ) as client:
-            setup(client)
-            row = user_settings_row(client.app)  # type: ignore[arg-type]
-
-        assert row.assist_ollama_base_url == "http://localhost:11434"
-        assert row.assist_model == "qwen3:14b"
-
-    def test_a_lone_assist_setting_is_still_imported(
-        self, database_url: str, fake_clock: FakeClock
-    ) -> None:
-        """Unlike the Google pair, neither Assist field is a credential, so
-        there's no half-configured-and-unusable risk to guard against —
-        each imports independently."""
-        with fresh_client(
-            database_url,
-            fake_clock,
-            assist_ollama_base_url="http://localhost:11434",
-            assist_model=None,
-        ) as client:
-            setup(client)
-            row = user_settings_row(client.app)  # type: ignore[arg-type]
-
-        assert row.assist_ollama_base_url == "http://localhost:11434"
-        assert row.assist_model is None
-
     def test_the_imported_user_1_takes_the_integration_env_import(
         self, database_url: str, fake_clock: FakeClock
     ) -> None:
@@ -315,11 +282,12 @@ class TestUpgradeImport:
             database_url,
             fake_clock,
             auth_password_hash="an-imported-hash",
-            assist_ollama_base_url="http://localhost:11434",
+            google_client_id="a-client-id",
+            google_client_secret="a-client-secret",
         ) as client:
             row = user_settings_row(client.app)  # type: ignore[arg-type]
 
-        assert row.assist_ollama_base_url == "http://localhost:11434"
+        assert row.google_client_id == "a-client-id"
 
 
 class TestEncryptionAtRest:

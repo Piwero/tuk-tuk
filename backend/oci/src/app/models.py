@@ -204,13 +204,14 @@ class UserSettings(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     google_client_id: Mapped[str | None] = mapped_column(String(255), default=None)
     encrypted_google_client_secret: Mapped[str | None] = mapped_column(Text, default=None)
-    # Assist (ADR 0005). Neither value is sensitive — an Ollama base URL and
-    # a model name, not a credential — so unlike the Google secret above,
-    # these are stored plain, no encryption needed.
-    assist_ollama_base_url: Mapped[str | None] = mapped_column(String(255), default=None)
-    assist_model: Mapped[str | None] = mapped_column(String(255), default=None)
-    # The Assistant (ADR 0009, issue #185) — entirely independent of Assist
-    # above; never read by it and never reads it. `encrypted_assistant_api_key`
+    # Assist (ADR 0005, as amended): whether Assisted Capture may send
+    # Quick-Add text to the Assistant's provider below. Assist has no
+    # provider of its own, so this switch is all it stores. Off until the
+    # user turns it on, since it sends what they type off the device.
+    assist_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The Assistant (ADR 0009, issue #185). Assist above rides on this
+    # provider and model; the Assistant never reads Assist's switch.
+    # `encrypted_assistant_api_key`
     # is encrypted with `APP_MASTER_KEY` (app.crypto), like the Google client
     # secret, since unlike the base URL and model it is a credential.
     assistant_base_url: Mapped[str | None] = mapped_column(String(255), default=None)

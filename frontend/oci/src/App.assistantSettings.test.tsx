@@ -154,7 +154,7 @@ describe("The Assistant's settings (ADR 0009, issue #185)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("Settings states that Assist is local and the Assistant is cloud", async () => {
+  it("Settings states what Assist and the Assistant each send to the provider", async () => {
     installFakeApi({});
     const user = userEvent.setup();
     render(<App />);
@@ -164,7 +164,7 @@ describe("The Assistant's settings (ADR 0009, issue #185)", () => {
     await user.click(screen.getByRole("menuitem", { name: "My account" }));
 
     expect(
-      await screen.findByText(/Local — runs entirely on your own machine/),
+      await screen.findByText(/Only the text you type is sent to the Assistant's provider/),
     ).toBeInTheDocument();
     expect(screen.getByText(/Cloud — every turn sends/)).toBeInTheDocument();
   });

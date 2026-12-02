@@ -105,13 +105,5 @@ class Settings(BaseSettings):
     smtp_from: str | None = None
     smtp_timeout_seconds: float = 15.0
 
-    # Assist (v2; ADR 0005/issue #41). Migration-only, like
-    # auth_password_hash/google_client_id above: read once on an existing
-    # deployment's first boot to import into the DB-backed `settings` row
-    # (app.app_settings), then never consulted again. A fresh deployment
-    # leaves both unset and configures Assist from Settings instead.
-    assist_ollama_base_url: str | None = None
-    assist_model: str | None = None
-
 
 settings = Settings()

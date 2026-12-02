@@ -103,9 +103,8 @@ def voice_configured(user_settings: UserSettings) -> bool:
 
 def user_settings_from_env(settings: Settings) -> UserSettings:
     """The one-time upgrade path of ADR 0008, now landing on the first
-    user's settings: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET and
-    ASSIST_OLLAMA_BASE_URL / ASSIST_MODEL, if set, so an existing
-    deployment's Google connection and Assist survive without a person
+    user's settings: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, if set, so an
+    existing deployment's Google connection survives without a person
     re-entering anything. Used only when the first user is created, so the
     env vars are never consulted again, even if left in `.env`.
     """
@@ -124,9 +123,4 @@ def user_settings_from_env(settings: Settings) -> UserSettings:
     return UserSettings(
         google_client_id=google_client_id,
         encrypted_google_client_secret=encrypted_google_client_secret,
-        # Neither value is a credential, so — unlike the Google pair above —
-        # each imports independently; a lone one is simply unavailable
-        # until its partner is set from Settings, not a security concern.
-        assist_ollama_base_url=settings.assist_ollama_base_url,
-        assist_model=settings.assist_model,
     )

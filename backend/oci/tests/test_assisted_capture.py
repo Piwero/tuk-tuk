@@ -1,9 +1,14 @@
-"""Assisted Capture's parse endpoint (ADR 0005; issue #43).
+"""Assisted Capture's parse endpoint (ADR 0005, as amended; issue #43).
+
+Assist has no provider of its own: the extraction is one structured
+`/chat/completions` call to the Assistant's configured provider and model
+(ADR 0009), made only while the user has switched Assist on.
 
 Assist only ever adds value, never subtracts it: every failure mode here —
-unset/unreachable Ollama, a malformed extraction, an empty extraction, an
-empty residual title, or an unresolvable date phrase — degrades to the text
-exactly as typed, never a blocking error.
+Assist switched off, no Assistant provider, an unreachable provider, a
+malformed extraction, an empty extraction, an empty residual title, or an
+unresolvable date phrase — degrades to the text exactly as typed, never a
+blocking error.
 """
 
 import datetime as dt
@@ -13,6 +18,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,28 +31,38 @@ from app.recurrence_phrase import resolve_recurrence_phrase
 from app.reminder_phrase import resolve_reminder_phrase
 from tests.conftest import FakeClock, log_in_admin
 
+_API_KEY = "test-api-key"
+_MODEL = "gpt-4o-mini"
 
-class _OllamaHandler(BaseHTTPRequestHandler):
+
+class _ProviderHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
-        if self.path != "/api/tags":
+        if self.path != "/models":
             self.send_response(404)
             self.end_headers()
             return
-        self._reply({"models": [{"name": "qwen3:14b"}]})
+        self._reply({"data": []})
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path != "/api/generate":
+        if self.path != "/chat/completions":
             self.send_response(404)
             self.end_headers()
             return
         length = int(self.headers.get("Content-Length", "0"))
-        self.rfile.read(length)
+        self.server.requests.append(  # type: ignore[attr-defined]
+            {
+                "authorization": self.headers.get("Authorization"),
+                "body": json.loads(self.rfile.read(length)),
+            }
+        )
         extraction = self.server.extraction  # type: ignore[attr-defined]
         if extraction is _RAISE:
             self.send_response(500)
             self.end_headers()
             return
-        self._reply({"response": json.dumps(extraction)})
+        self._reply(
+            {"choices": [{"message": {"role": "assistant", "content": json.dumps(extraction)}}]}
+        )
 
     def _reply(self, payload: object) -> None:
         body = json.dumps(payload).encode()
@@ -63,9 +79,14 @@ class _OllamaHandler(BaseHTTPRequestHandler):
 _RAISE = object()
 
 
-class StubOllama:
+class StubProvider:
+    """A real HTTP server standing in for the Assistant's OpenAI-compatible
+    provider: `GET /models` for the probe and `POST /chat/completions` for
+    the extraction, answering with whatever extraction a test sets."""
+
     def __init__(self) -> None:
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _OllamaHandler)
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _ProviderHandler)
+        self._server.requests = []  # type: ignore[attr-defined]
         self._server.extraction = {  # type: ignore[attr-defined]
             "title": "dentist",
             "date_phrase": "tuesday 3pm",
@@ -82,6 +103,10 @@ class StubOllama:
     def base_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}"
+
+    @property
+    def requests(self) -> list[dict[str, Any]]:
+        return self._server.requests  # type: ignore[attr-defined,no-any-return]
 
     def set_extraction(
         self,
@@ -115,8 +140,8 @@ class StubOllama:
 
 
 @pytest.fixture
-def stub_ollama() -> Iterator[StubOllama]:
-    stub = StubOllama()
+def stub_provider() -> Iterator[StubProvider]:
+    stub = StubProvider()
     yield stub
     stub.stop()
 
@@ -130,77 +155,116 @@ def _closed_port_url() -> str:
 
 
 @contextmanager
-def make_client(
-    database_url: str, fake_clock: FakeClock, **overrides: object
-) -> Iterator[TestClient]:
-    app = create_app(Settings(database_url=database_url, **overrides), clock=fake_clock)  # type: ignore[arg-type]
+def make_client(database_url: str, fake_clock: FakeClock) -> Iterator[TestClient]:
+    app = create_app(Settings(database_url=database_url), clock=fake_clock)
     with TestClient(app) as test_client:
         log_in_admin(test_client)
         yield test_client
 
 
-def _configure(client: TestClient, base_url: str, model: str = "qwen3:14b") -> None:
+def _configure(client: TestClient, base_url: str, *, enabled: bool = True) -> None:
+    """Points the Assistant at `base_url` and switches Assist on (or off)."""
     response = client.put(
-        "/api/v1/assist/config", json={"ollama_base_url": base_url, "model": model}
+        "/api/v1/assistant/config",
+        json={"base_url": base_url, "model": _MODEL, "api_key": _API_KEY},
     )
+    assert response.status_code == 200, response.text
+    response = client.put("/api/v1/assist/config", json={"enabled": enabled})
     assert response.status_code == 200, response.text
 
 
+_PLAIN_CAPTURE = {
+    "title": "dentist tuesday 3pm",
+    "due_date": None,
+    "is_all_day": False,
+    "time_zone": None,
+    "recurrence": None,
+    "reminders": [],
+    "list_name": None,
+    "tag_names": [],
+    "priority": None,
+}
+
+_REQUEST = {"text": "dentist tuesday 3pm", "local_date": "2026-08-17", "time_zone": "UTC"}
+
+
 class TestParseCapture:
-    def test_falls_back_to_plain_capture_when_assist_is_unconfigured(
+    def test_falls_back_to_plain_capture_when_nothing_is_set_up(
         self, database_url: str, fake_clock: FakeClock
     ) -> None:
         with make_client(database_url, fake_clock) as client:
-            response = client.post(
-                "/api/v1/assist/parse-capture",
-                json={
-                    "text": "dentist tuesday 3pm",
-                    "local_date": "2026-08-17",
-                    "time_zone": "America/New_York",
-                },
-            )
+            response = client.post("/api/v1/assist/parse-capture", json=_REQUEST)
 
         assert response.status_code == 200
-        assert response.json() == {
-            "title": "dentist tuesday 3pm",
-            "due_date": None,
-            "is_all_day": False,
-            "time_zone": None,
-            "recurrence": None,
-            "reminders": [],
-            "list_name": None,
-            "tag_names": [],
-            "priority": None,
-        }
+        assert response.json() == _PLAIN_CAPTURE
 
-    def test_falls_back_when_ollama_is_unreachable(
+    def test_falls_back_without_calling_the_provider_while_assist_is_switched_off(
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
+    ) -> None:
+        with make_client(database_url, fake_clock) as client:
+            _configure(client, stub_provider.base_url, enabled=False)
+            response = client.post("/api/v1/assist/parse-capture", json=_REQUEST)
+
+        assert response.json() == _PLAIN_CAPTURE
+        assert stub_provider.requests == []
+
+    def test_falls_back_when_switched_on_without_an_assistant_provider(
         self, database_url: str, fake_clock: FakeClock
     ) -> None:
-        with make_client(
-            database_url,
-            fake_clock,
-            assist_ollama_base_url=_closed_port_url(),
-            assist_model="qwen3:14b",
-        ) as client:
-            response = client.post(
-                "/api/v1/assist/parse-capture",
-                json={
-                    "text": "dentist tuesday 3pm",
-                    "local_date": "2026-08-17",
-                    "time_zone": "America/New_York",
-                },
-            )
+        with make_client(database_url, fake_clock) as client:
+            client.put("/api/v1/assist/config", json={"enabled": True})
+            response = client.post("/api/v1/assist/parse-capture", json=_REQUEST)
+
+        assert response.json() == _PLAIN_CAPTURE
+
+    def test_falls_back_when_the_provider_is_unreachable(
+        self, database_url: str, fake_clock: FakeClock
+    ) -> None:
+        with make_client(database_url, fake_clock) as client:
+            _configure(client, _closed_port_url())
+            response = client.post("/api/v1/assist/parse-capture", json=_REQUEST)
 
         assert response.status_code == 200
-        assert response.json()["due_date"] is None
-        assert response.json()["title"] == "dentist tuesday 3pm"
+        assert response.json() == _PLAIN_CAPTURE
+
+    def test_asks_the_assistants_model_for_a_strict_structured_extraction(
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
+    ) -> None:
+        with make_client(database_url, fake_clock) as client:
+            _configure(client, stub_provider.base_url)
+            client.post("/api/v1/assist/parse-capture", json=_REQUEST)
+
+        [sent] = stub_provider.requests
+        assert sent["authorization"] == f"Bearer {_API_KEY}"
+        body = sent["body"]
+        assert body["model"] == _MODEL
+        assert "tools" not in body
+        assert body["messages"][-1] == {"role": "user", "content": "dentist tuesday 3pm"}
+        response_format = body["response_format"]
+        assert response_format["type"] == "json_schema"
+        assert response_format["json_schema"]["strict"] is True
+        schema = response_format["json_schema"]["schema"]
+        assert schema["additionalProperties"] is False
+        assert (
+            set(schema["required"])
+            == set(schema["properties"])
+            == {
+                "title",
+                "date_phrase",
+                "recurrence_phrase",
+                "reminder_phrase",
+                "list_phrase",
+                "tag_phrases",
+                "priority_phrase",
+            }
+        )
 
     def test_falls_back_on_a_malformed_extraction(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_malformed_extraction()
+        stub_provider.set_malformed_extraction()
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -223,12 +287,12 @@ class TestParseCapture:
             "priority": None,
         }
 
-    def test_falls_back_when_ollama_errors(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+    def test_falls_back_when_the_provider_errors(
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_failing()
+        stub_provider.set_failing()
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -242,11 +306,11 @@ class TestParseCapture:
         assert response.json()["due_date"] is None
 
     def test_empty_extraction_degrades_to_plain_capture(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction("call mom", None)
+        stub_provider.set_extraction("call mom", None)
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={"text": "call mom", "local_date": "2026-08-17", "time_zone": "UTC"},
@@ -266,11 +330,11 @@ class TestParseCapture:
         }
 
     def test_empty_residual_title_falls_back_to_the_full_typed_text(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction("", None)
+        stub_provider.set_extraction("", None)
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={"text": "tomorrow", "local_date": "2026-08-17", "time_zone": "UTC"},
@@ -280,11 +344,11 @@ class TestParseCapture:
         assert response.json()["title"] == "tomorrow"
 
     def test_an_unresolvable_date_phrase_still_saves_the_stripped_title_with_no_date(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction("dentist", "sometime soon")
+        stub_provider.set_extraction("dentist", "sometime soon")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -308,12 +372,12 @@ class TestParseCapture:
         }
 
     def test_resolves_a_weekday_and_time_phrase_against_the_client_local_date(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
         # 2026-08-17 is a Monday; "tuesday 3pm" should resolve to 2026-08-18.
-        stub_ollama.set_extraction("dentist", "tuesday 3pm")
+        stub_provider.set_extraction("dentist", "tuesday 3pm")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -331,11 +395,11 @@ class TestParseCapture:
         assert body["time_zone"] == "America/New_York"
 
     def test_resolves_tomorrow_as_all_day(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction("call mom", "tomorrow")
+        stub_provider.set_extraction("call mom", "tomorrow")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={"text": "call mom tomorrow", "local_date": "2026-08-17", "time_zone": "UTC"},
@@ -347,15 +411,15 @@ class TestParseCapture:
         assert body["is_all_day"] is True
 
     def test_the_created_task_can_be_confirmed_through_the_existing_task_endpoint(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
         """The confirmation beat's own write path — this endpoint returns a
         draft only; confirming a Suggestion always goes through the same
         POST /api/v1/tasks every other Task creation uses (ADR 0005: no
         Suggestion entity, no separate persistence path)."""
-        stub_ollama.set_extraction("dentist", "tomorrow")
+        stub_provider.set_extraction("dentist", "tomorrow")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             draft = client.post(
                 "/api/v1/assist/parse-capture",
                 json={"text": "dentist tomorrow", "local_date": "2026-08-17", "time_zone": "UTC"},
@@ -399,15 +463,15 @@ class TestParseCaptureRecurrenceAndReminders:
         self,
         database_url: str,
         fake_clock: FakeClock,
-        stub_ollama: StubOllama,
+        stub_provider: StubProvider,
         recurrence_phrase: str,
         rrule: str,
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             f"pay rent {recurrence_phrase}", "tomorrow", recurrence_phrase=recurrence_phrase
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -433,15 +497,15 @@ class TestParseCaptureRecurrenceAndReminders:
         self,
         database_url: str,
         fake_clock: FakeClock,
-        stub_ollama: StubOllama,
+        stub_provider: StubProvider,
         reminder_phrase: str,
         offset: str,
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             f"dentist {reminder_phrase}", "tomorrow", reminder_phrase=reminder_phrase
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -455,15 +519,15 @@ class TestParseCaptureRecurrenceAndReminders:
         assert response.json()["reminders"] == [offset]
 
     def test_recurrence_phrase_resolves_to_rrule_and_is_stripped_from_the_title(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "pay rent every month on the 1st",
             "tomorrow",
             recurrence_phrase="every month on the 1st",
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -480,15 +544,15 @@ class TestParseCaptureRecurrenceAndReminders:
         assert body["reminders"] == []
 
     def test_reminder_phrase_resolves_to_an_offset_and_is_stripped_from_the_title(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "dentist remind me the day before",
             "tuesday 3pm",
             reminder_phrase="remind me the day before",
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -505,16 +569,16 @@ class TestParseCaptureRecurrenceAndReminders:
         assert body["recurrence"] is None
 
     def test_recurrence_and_reminder_phrases_both_resolve_in_one_parse(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "pay rent every month on the 1st remind me 1 hour before",
             "tomorrow",
             recurrence_phrase="every month on the 1st",
             reminder_phrase="1 hour before",
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -531,15 +595,15 @@ class TestParseCaptureRecurrenceAndReminders:
         assert body["reminders"] == ["-PT1H"]
 
     def test_unresolvable_recurrence_phrase_is_omitted_and_left_in_the_title(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "pay rent whenever I feel like it",
             "tomorrow",
             recurrence_phrase="whenever I feel like it",
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -555,13 +619,13 @@ class TestParseCaptureRecurrenceAndReminders:
         assert body["recurrence"] is None
 
     def test_unresolvable_reminder_phrase_is_omitted_and_left_in_the_title(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "dentist ping me eventually", "tomorrow", reminder_phrase="ping me eventually"
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -577,15 +641,15 @@ class TestParseCaptureRecurrenceAndReminders:
         assert body["reminders"] == []
 
     def test_recurrence_and_reminder_phrases_are_ignored_without_a_resolved_date(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "pay rent every month on the 1st",
             None,
             recurrence_phrase="every month on the 1st",
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -602,16 +666,16 @@ class TestParseCaptureRecurrenceAndReminders:
         assert body["reminders"] == []
 
     def test_the_created_task_can_be_confirmed_with_recurrence_and_reminders(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "pay rent every month on the 1st",
             "tomorrow",
             recurrence_phrase="every month on the 1st",
             reminder_phrase="the day before",
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             draft = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -647,11 +711,11 @@ class TestParseCaptureListTagPriority:
     """
 
     def test_a_list_phrase_matching_an_existing_list_proposes_a_list_name(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction("buy milk", None, list_phrase="errands")
+        stub_provider.set_extraction("buy milk", None, list_phrase="errands")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -666,11 +730,11 @@ class TestParseCaptureListTagPriority:
         assert response.json()["list_name"] == "Errands"
 
     def test_a_hallucinated_list_name_is_dropped(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction("buy milk in my groceries list", None, list_phrase="groceries")
+        stub_provider.set_extraction("buy milk in my groceries list", None, list_phrase="groceries")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -687,13 +751,13 @@ class TestParseCaptureListTagPriority:
         assert body["title"] == "buy milk in my groceries list"
 
     def test_tag_like_phrases_propose_tag_chips_only_for_existing_tags(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "call the plumber urgent shopping", None, tag_phrases=["urgent", "shopping"]
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -717,15 +781,15 @@ class TestParseCaptureListTagPriority:
         self,
         database_url: str,
         fake_clock: FakeClock,
-        stub_ollama: StubOllama,
+        stub_provider: StubProvider,
         priority_phrase: str,
         priority: str,
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             f"call mom {priority_phrase}", None, priority_phrase=priority_phrase
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -739,9 +803,9 @@ class TestParseCaptureListTagPriority:
         assert response.json()["priority"] == priority
 
     def test_list_tag_priority_resolve_without_a_resolved_date(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "buy milk",
             None,
             list_phrase="errands",
@@ -749,7 +813,7 @@ class TestParseCaptureListTagPriority:
             priority_phrase="high priority",
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -769,9 +833,9 @@ class TestParseCaptureListTagPriority:
         assert body["priority"] == "high"
 
     def test_the_created_task_can_be_confirmed_with_list_tags_and_priority(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "buy milk",
             None,
             list_phrase="errands",
@@ -779,7 +843,7 @@ class TestParseCaptureListTagPriority:
             priority_phrase="high priority",
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             list_response = client.post("/api/v1/lists", json={"name": "Errands"})
             assert list_response.status_code == 201, list_response.text
             list_id = list_response.json()["id"]
@@ -824,11 +888,11 @@ class TestParseCaptureSpanish:
     """
 
     def test_manana_resolves_as_all_day_tomorrow(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction("dentista", "mañana")
+        stub_provider.set_extraction("dentista", "mañana")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={"text": "dentista mañana", "local_date": "2026-08-17", "time_zone": "UTC"},
@@ -841,12 +905,12 @@ class TestParseCaptureSpanish:
         assert body["is_all_day"] is True
 
     def test_weekday_and_time_phrase_resolves_against_the_client_local_date(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
         # 2026-08-17 is a Monday; "martes a las 3" should resolve to 2026-08-18.
-        stub_ollama.set_extraction("dentista", "martes a las 3")
+        stub_provider.set_extraction("dentista", "martes a las 3")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -864,13 +928,13 @@ class TestParseCaptureSpanish:
         assert body["time_zone"] == "America/New_York"
 
     def test_el_weekday_que_viene_forces_the_next_occurrence(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
         # 2026-08-17 is a Monday; "el lunes que viene" should skip today's
         # occurrence and land on 2026-08-24, mirroring "next monday".
-        stub_ollama.set_extraction("pagar renta", "el lunes que viene")
+        stub_provider.set_extraction("pagar renta", "el lunes que viene")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -899,15 +963,15 @@ class TestParseCaptureSpanish:
         self,
         database_url: str,
         fake_clock: FakeClock,
-        stub_ollama: StubOllama,
+        stub_provider: StubProvider,
         recurrence_phrase: str,
         rrule: str,
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             f"pagar renta {recurrence_phrase}", "mañana", recurrence_phrase=recurrence_phrase
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -933,15 +997,15 @@ class TestParseCaptureSpanish:
         self,
         database_url: str,
         fake_clock: FakeClock,
-        stub_ollama: StubOllama,
+        stub_provider: StubProvider,
         reminder_phrase: str,
         offset: str,
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             f"dentista {reminder_phrase}", "mañana", reminder_phrase=reminder_phrase
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -962,15 +1026,15 @@ class TestParseCaptureSpanish:
         self,
         database_url: str,
         fake_clock: FakeClock,
-        stub_ollama: StubOllama,
+        stub_provider: StubProvider,
         priority_phrase: str,
         priority: str,
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             f"llamar a mamá {priority_phrase}", None, priority_phrase=priority_phrase
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -984,15 +1048,15 @@ class TestParseCaptureSpanish:
         assert response.json()["priority"] == priority
 
     def test_a_spanish_list_phrase_matching_an_existing_list_proposes_a_list_name(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
         """List/Tag matching (app.name_phrase) is a literal case-insensitive
         match against the user's own List/Tag names, not a fixed-vocabulary
         resolver — so it needs no separate Spanish phrase set, only a
         Spanish extraction feeding it, exercised here end to end."""
-        stub_ollama.set_extraction("comprar leche", None, list_phrase="mandados")
+        stub_provider.set_extraction("comprar leche", None, list_phrase="mandados")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -1007,19 +1071,19 @@ class TestParseCaptureSpanish:
         assert response.json()["list_name"] == "Mandados"
 
     def test_mixed_language_recurrence_and_reminder_phrases_degrade_gracefully(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
         """Unresolvable recurrence/reminder phrases never block the draft —
         same fallback posture as an unresolvable date phrase, exercised
         here with mixed EN/ES text."""
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "pay rent cuando pueda avísame en algún momento",
             "mañana",
             recurrence_phrase="cuando pueda",
             reminder_phrase="avísame en algún momento",
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -1038,14 +1102,14 @@ class TestParseCaptureSpanish:
         assert "avísame en algún momento" in body["title"]
 
     def test_mixed_language_input_degrades_gracefully_when_the_date_phrase_is_unresolvable(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
         """Mixed EN/ES text never blocks capture: a phrase this resolver
         doesn't recognize just leaves the title untouched with no error,
         the same fallback as an unresolvable English phrase."""
-        stub_ollama.set_extraction("dentista", "pronto")
+        stub_provider.set_extraction("dentista", "pronto")
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             response = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
@@ -1061,16 +1125,16 @@ class TestParseCaptureSpanish:
         assert body["due_date"] is None
 
     def test_the_created_task_can_be_confirmed_through_the_existing_task_endpoint(
-        self, database_url: str, fake_clock: FakeClock, stub_ollama: StubOllama
+        self, database_url: str, fake_clock: FakeClock, stub_provider: StubProvider
     ) -> None:
-        stub_ollama.set_extraction(
+        stub_provider.set_extraction(
             "pagar renta",
             "mañana",
             recurrence_phrase="cada mes el dia 1",
             reminder_phrase="recuérdame el día antes",
         )
         with make_client(database_url, fake_clock) as client:
-            _configure(client, stub_ollama.base_url)
+            _configure(client, stub_provider.base_url)
             draft = client.post(
                 "/api/v1/assist/parse-capture",
                 json={
