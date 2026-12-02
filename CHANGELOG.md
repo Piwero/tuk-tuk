@@ -4,6 +4,27 @@ All notable changes to this project are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [3.9.0](https://github.com/Piwero/tuk-tuk/compare/v3.8.7...v3.9.0) - 2026-12-02
+
+### Features
+
+- **habits:** Green completed Habits on Today and celebrate completion (#612) ([64cbd87](https://github.com/Piwero/tuk-tuk/commit/64cbd87536b3c617b1e6c68eb52c780e1fa9fa4d))
+- **feedback:** Admin enables Feedback; User sends text Feedback ([b07ef5e](https://github.com/Piwero/tuk-tuk/commit/b07ef5e42137c8d4054733bb9b809f11bb1cb2f9))
+- **feedback:** Admin Feedback inbox with New badge ([4679c6b](https://github.com/Piwero/tuk-tuk/commit/4679c6b8d6e2d538f1f366888c2c7bbc52d741e2))
+- **feedback:** Attach screenshots to Feedback ([6a8dd5d](https://github.com/Piwero/tuk-tuk/commit/6a8dd5df2dc0b1479bec3bf370dd3fdca778e66a))
+- **feedback:** Admin edits a Feedback draft ([a1beb22](https://github.com/Piwero/tuk-tuk/commit/a1beb221c851f7929551e1959b381948920777b7))
+- **feedback:** Merge Admin draft editing (#621) into feedback branch ([a119432](https://github.com/Piwero/tuk-tuk/commit/a1194320905d03f1da9d0c99f16ddbfb0ec0843b))
+- **feedback:** Dismiss and reopen Feedback; My Feedback list ([24bc99b](https://github.com/Piwero/tuk-tuk/commit/24bc99b4789e62256bd8d57c708c2b94d2524913))
+- **feedback:** Admin posts Feedback to GitHub ([024427c](https://github.com/Piwero/tuk-tuk/commit/024427cbe438fd9c467f4a4369890bfadd6b7ea9))
+- **feedback:** Rewrite Feedback draft with AI ([540fbb2](https://github.com/Piwero/tuk-tuk/commit/540fbb2267bc5f6e0830f27d1fac5002218e7b0d))
+- **feedback:** Merge dismiss and My Feedback (#616) into feedback branch ([e2f8d1c](https://github.com/Piwero/tuk-tuk/commit/e2f8d1c71440484b703cc61ad1e30c5da0739f38))
+- **feedback:** Merge feedback branch into Rewrite with AI (#618) ([9c7921f](https://github.com/Piwero/tuk-tuk/commit/9c7921f9f928d21751ebbe2765329c0936098261))
+- **feedback:** Lazily purge expired Feedback screenshots (#619) ([2def7db](https://github.com/Piwero/tuk-tuk/commit/2def7dbc27a7647f85800386624f70048313bfb5))
+
+### Bug Fixes
+
+- **feedback:** Cover screenshot isolation, block Post on unsaved draft edits, fix router docstring ([0729828](https://github.com/Piwero/tuk-tuk/commit/0729828adc09fcde32798e1ba20e3d2dc0773f12))
+
 ## [3.8.7](https://github.com/Piwero/tuk-tuk/compare/v3.8.6...v3.8.7) - 2026-12-02
 
 _Maintenance release; no user-facing changes._
