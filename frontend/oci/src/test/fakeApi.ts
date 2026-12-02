@@ -560,6 +560,8 @@ export interface FakeFeedback {
   description: string;
   status: "new" | "posted" | "dismissed";
   created_at: string;
+  /** The Admin's saved draft (#621); absent until one is saved. */
+  draft?: { title: string; body: string; kind: "bug" | "feature_request" };
   context: {
     app_version: string;
     route: string;
@@ -2889,6 +2891,37 @@ export function installFakeApi({
             preview: item.description,
           })),
         });
+      }
+      const draftMatch = /^\/api\/v1\/admin\/feedback\/(\d+)\/draft$/.exec(url.pathname);
+      if (draftMatch !== null) {
+        const item = state.feedback.find((candidate) => candidate.id === Number(draftMatch[1]));
+        if (item === undefined) {
+          return json({ error: { code: "not_found", message: "Feedback not found" } }, 404);
+        }
+        const draftOf = (): Record<string, unknown> => ({
+          title: item.draft?.title ?? (item.description.split("\n")[0] ?? "").trim().slice(0, 256),
+          body: item.draft?.body ?? item.description,
+          kind: item.draft?.kind ?? item.kind,
+          edited: item.draft !== undefined,
+        });
+        if (method === "GET") {
+          return json(draftOf());
+        }
+        if (item.status === "posted") {
+          return json(
+            { error: { code: "feedback_locked", message: "Posted Feedback is locked" } },
+            409,
+          );
+        }
+        if (method === "PUT") {
+          const input = body as { title: string; body: string; kind: "bug" | "feature_request" };
+          item.draft = { title: input.title.trim(), body: input.body, kind: input.kind };
+          return json(draftOf());
+        }
+        if (method === "DELETE") {
+          delete item.draft;
+          return json(draftOf());
+        }
       }
       const detailMatch = /^\/api\/v1\/admin\/feedback\/(\d+)$/.exec(url.pathname);
       if (method === "GET" && detailMatch !== null) {

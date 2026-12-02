@@ -98,6 +98,31 @@
     margin: 0;
     overflow-wrap: anywhere;
   }
+  /* The Admin's draft of the issue (#621). */
+  .feedback-draft {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .feedback-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+  .feedback-field input,
+  .feedback-field select,
+  .feedback-field textarea {
+    font: inherit;
+    color: var(--text-primary);
+  }
+  .feedback-draft-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+  }
   @media (max-width: 720px) {
     .feedback-table thead {
       display: none;

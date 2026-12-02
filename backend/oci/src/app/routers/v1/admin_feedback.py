@@ -2,18 +2,19 @@
 
 Every Admin reads every User's Feedback, so these routes deliberately
 query across reporters (`models.Feedback` is not an owned resource). All
-of them sit behind `require_admin`. Read-only in this slice.
+of them sit behind `require_admin`. The draft (#621) is the only thing an Admin changes here.
 """
 
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 
 from app.current_user import require_admin
 from app.db import SessionDep
-from app.errors import NotFoundError
+from app.errors import APIError, NotFoundError
 from app.models import Feedback, FeedbackScreenshot, User
 from app.routers.v1.feedback import ScreenshotRead, Viewport
 
@@ -139,3 +140,92 @@ async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
             ScreenshotRead(id=s.id, content_type=s.content_type, size=s.size) for s in screenshots
         ],
     )
+
+
+TITLE_LENGTH = 256
+
+
+class Draft(BaseModel):
+    """The Admin's draft of the future GitHub issue. `edited` is False while
+    it is still derived from the original Feedback."""
+
+    title: str
+    body: str
+    kind: Literal["bug", "feature_request"]
+    edited: bool
+
+
+class DraftInput(BaseModel):
+    title: str = Field(max_length=TITLE_LENGTH)
+    body: str
+    kind: Literal["bug", "feature_request"]
+
+    @field_validator("title")
+    @classmethod
+    def _title_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("title must not be blank")
+        return value
+
+
+def _original_title(description: str) -> str:
+    first_line = next((line.strip() for line in description.splitlines() if line.strip()), "")
+    return first_line[:TITLE_LENGTH]
+
+
+def _draft_of(feedback: Feedback) -> Draft:
+    if feedback.draft_title is None or feedback.draft_body is None or feedback.draft_kind is None:
+        return Draft(
+            title=_original_title(feedback.description),
+            body=feedback.description,
+            kind=feedback.kind,
+            edited=False,
+        )
+    return Draft(
+        title=feedback.draft_title,
+        body=feedback.draft_body,
+        kind=feedback.draft_kind,
+        edited=True,
+    )
+
+
+async def _open_feedback(session: SessionDep, feedback_id: int) -> Feedback:
+    feedback = await session.get(Feedback, feedback_id)
+    if feedback is None:
+        raise NotFoundError("Feedback not found")
+    return feedback
+
+
+def _editable(feedback: Feedback) -> None:
+    if feedback.status == "posted":
+        raise APIError(409, "feedback_locked", "Posted Feedback can no longer be changed")
+
+
+@router.get("/{feedback_id}/draft")
+async def read_draft(feedback_id: int, session: SessionDep) -> Draft:
+    return _draft_of(await _open_feedback(session, feedback_id))
+
+
+@router.put("/{feedback_id}/draft")
+async def save_draft(feedback_id: int, payload: DraftInput, session: SessionDep) -> Draft:
+    """Saves the draft; the original description and kind never change."""
+    feedback = await _open_feedback(session, feedback_id)
+    _editable(feedback)
+    feedback.draft_title = payload.title
+    feedback.draft_body = payload.body
+    feedback.draft_kind = payload.kind
+    await session.commit()
+    return _draft_of(feedback)
+
+
+@router.delete("/{feedback_id}/draft")
+async def reset_draft(feedback_id: int, session: SessionDep) -> Draft:
+    """Discards the edits: the draft reads from the original again."""
+    feedback = await _open_feedback(session, feedback_id)
+    _editable(feedback)
+    feedback.draft_title = None
+    feedback.draft_body = None
+    feedback.draft_kind = None
+    await session.commit()
+    return _draft_of(feedback)

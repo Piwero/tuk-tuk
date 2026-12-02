@@ -5,10 +5,14 @@ import {
   type FeedbackKind,
   type FeedbackStatus,
   feedbackScreenshotUrl,
+  type FeedbackDraft,
   fetchFeedbackDetail,
+  fetchFeedbackDraft,
   fetchFeedbackInbox,
   type InboxFeedback,
   type InboxFeedbackDetail,
+  resetFeedbackDraft,
+  saveFeedbackDraft,
 } from "../api";
 import { LoadError, SkeletonRows } from "./TaskViewState";
 
@@ -174,6 +178,129 @@ function InboxDetail({ id, onBack }: { id: number; onBack: () => void }): React.
                 ))}
               </ul>
             </>
+          )}
+          <DraftEditor id={id} locked={detail.value.status === "posted"} />
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The draft of the future GitHub issue (#621), saved apart from the
+ * original; locked once the Feedback is Posted. */
+function DraftEditor({ id, locked }: { id: number; locked: boolean }): React.JSX.Element {
+  const [draft, setDraft] = useState<Load<FeedbackDraft>>({ kind: "loading" });
+  const [fields, setFields] = useState<Pick<FeedbackDraft, "title" | "body" | "kind"> | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDraft({ kind: "loading" });
+    fetchFeedbackDraft(id).then(
+      (value) => {
+        if (cancelled) return;
+        setDraft({ kind: "loaded", value });
+        setFields({ title: value.title, body: value.body, kind: value.kind });
+      },
+      () => {
+        if (!cancelled) setDraft({ kind: "failed" });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [id, attempt]);
+
+  function settle(value: FeedbackDraft, note: string): void {
+    setDraft({ kind: "loaded", value });
+    setFields({ title: value.title, body: value.body, kind: value.kind });
+    setMessage(note);
+    setBusy(false);
+  }
+
+  function fail(): void {
+    setMessage("Could not update the draft");
+    setBusy(false);
+  }
+
+  function save(): void {
+    if (fields === null) return;
+    setBusy(true);
+    setMessage(null);
+    saveFeedbackDraft(id, fields).then((value) => settle(value, "Draft saved"), fail);
+  }
+
+  function reset(): void {
+    setBusy(true);
+    setMessage(null);
+    resetFeedbackDraft(id).then((value) => settle(value, "Draft reset"), fail);
+  }
+
+  return (
+    <section aria-label="Draft" className="feedback-draft">
+      <h3>Draft</h3>
+      {draft.kind === "loading" && <SkeletonRows label="Loading draft" count={2} />}
+      {draft.kind === "failed" && (
+        <LoadError what="the draft" onRetry={() => setAttempt((n) => n + 1)} />
+      )}
+      {draft.kind === "loaded" && fields !== null && (
+        <>
+          <label className="feedback-field">
+            Title
+            <input
+              type="text"
+              value={fields.title}
+              disabled={locked}
+              maxLength={256}
+              onChange={(event) => setFields({ ...fields, title: event.target.value })}
+            />
+          </label>
+          <label className="feedback-field">
+            Kind
+            <select
+              value={fields.kind}
+              disabled={locked}
+              onChange={(event) =>
+                setFields({ ...fields, kind: event.target.value as FeedbackKind })
+              }
+            >
+              <option value="bug">{KIND_LABELS.bug}</option>
+              <option value="feature_request">{KIND_LABELS.feature_request}</option>
+            </select>
+          </label>
+          <label className="feedback-field">
+            Body
+            <textarea
+              rows={8}
+              value={fields.body}
+              disabled={locked}
+              onChange={(event) => setFields({ ...fields, body: event.target.value })}
+            />
+          </label>
+          {locked ? (
+            <p className="feedback-empty">Posted Feedback can no longer be edited.</p>
+          ) : (
+            <div className="feedback-draft-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={busy || fields.title.trim() === ""}
+                onClick={save}
+              >
+                Save draft
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy || !draft.value.edited}
+                onClick={reset}
+              >
+                Reset to original
+              </button>
+              {message !== null && <span role="status">{message}</span>}
+            </div>
           )}
         </>
       )}
