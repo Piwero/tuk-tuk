@@ -40,7 +40,7 @@ AI client ──Bearer tuk_mcp_…──► MCP server (tailnet only)
    | `MCP_SERVICE_KEY` | A new value from `openssl rand -hex 32` |
 
 2. **Deploy** a release that includes issue #525. The backend chart syncs the item and loads it
-   (`backend/chart/mcp-service-onepassworditem.yaml`); the MCP chart loads the same Secret. Restart
+   (gitops-homelab-private `apps/platform/tuk-tuk/backend-mcp-service-onepassworditem.yaml`); the MCP chart loads the same Secret. Restart
    the backend once the Secret exists if it started before it:
    `kubectl -n tuk-tuk rollout restart deploy/backend`.
 3. **Check it runs:**
@@ -96,10 +96,11 @@ and they can be revoked in Settings.
 Nothing here is deleted by deploying #525. Once every User has switched and the Admin has
 explicitly approved removal:
 
-1. In the repo: delete `mcp/chart/mcp-onepassworditem.yaml`, its entry in
-   `mcp/chart/kustomization.yaml`, and the optional `tuk-tuk-mcp` `secretRef` in
-   `mcp/chart/deployment.yaml`; make its `tuk-tuk-mcp-service` `secretRef`
-   required. Flux then deletes the `tuk-tuk-mcp` Secret.
+1. In gitops-homelab-private: delete `apps/platform/tuk-tuk/mcp-onepassworditem.yaml` and its entry
+   in that directory's `kustomization.yaml`. Platform objects are never pruned, so the owner then
+   deletes the `tuk-tuk-mcp` OnePasswordItem by hand, which removes its Secret. In this repo: drop
+   the optional `tuk-tuk-mcp` `secretRef` in `mcp/chart/deployment.yaml` and make its
+   `tuk-tuk-mcp-service` `secretRef` required.
 2. In your cluster-config repo: delete each `mcp-<user>` Flux Kustomization (with
    `prune: true`, Flux deletes the pod, Service, Ingress and Secret it created).
 3. In 1Password: delete `tuk-tuk-mcp` and every `tuk-tuk-mcp-<user>` item.

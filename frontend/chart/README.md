@@ -6,12 +6,15 @@ Kustomize chart for the React/nginx frontend. Targets the `tuk-tuk` namespace.
 
 | File                                        | Kind                          | Purpose                                                  |
 | ------------------------------------------- | ----------------------------- | -------------------------------------------------------- |
-| `namespace.yaml`                            | Namespace                     | Creates the `tuk-tuk` namespace                          |
 | `configmap.yaml`                            | ConfigMap                     | nginx config mounted at `/etc/nginx/conf.d/default.conf` |
 | `imagerepository.yaml` / `imagepolicy.yaml` | ImageRepository / ImagePolicy | Scans GHCR for new semver frontend images                |
 | `deployment.yaml`                           | Deployment                    | Runs `ghcr.io/piwero/tuk-tuk/frontend`                   |
 | `service.yaml`                              | Service                       | ClusterIP on port 80                                     |
-| `tailscale-ingress.yaml`                    | Ingress                       | Exposes the app on the tailnet as `tuk-tuk`              |
+
+The Namespace, 1Password items, Traefik routes, Tailscale Ingresses and egress Service, and the image
+automation's GitRepository are not in this chart: Flux applies it as a ServiceAccount confined to the
+`tuk-tuk` namespace (supernova-meta#363). They live in gitops-homelab-private `apps/platform/tuk-tuk/`
+(files prefixed `backend-`, `frontend-`, `mcp-`), merged by the owner with a signed commit.
 
 No secrets: the frontend is a static bundle behind nginx and needs none. The
 image-pull secret (`tuk-tuk-ghcr`), the Flux `GitRepository`, and the
