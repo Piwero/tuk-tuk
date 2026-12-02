@@ -124,7 +124,8 @@
     gap: var(--space-3);
   }
 
-  .feedback-reason {
+  .feedback-reason,
+  .feedback-expired {
     margin: 0;
     color: var(--text-secondary);
     overflow-wrap: anywhere;

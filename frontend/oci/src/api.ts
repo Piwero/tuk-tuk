@@ -249,6 +249,8 @@ export interface FeedbackScreenshot {
   id: number;
   content_type: string;
   size: number;
+  /** True once the 90-day retention purge deleted its bytes (#619). */
+  expired: boolean;
 }
 
 /** Where a screenshot is served: only to the reporter and Admins. */
@@ -286,6 +288,8 @@ export interface InboxFeedbackDetail extends Omit<InboxFeedback, "preview"> {
   description: string;
   context: NewFeedback["context"];
   screenshots: FeedbackScreenshot[];
+  /** Some screenshot was purged 90 days after Posted or Dismissed (#619). */
+  screenshots_expired: boolean;
 }
 
 /** Every User's Feedback, newest first (Admin only; 403 `admin_required`). */
@@ -360,6 +364,8 @@ export interface MyFeedback {
   /** The GitHub Issue it was posted as (#617); null until Posted. */
   issue_number: number | null;
   issue_url: string | null;
+  /** Its screenshots were purged after 90 days (#619). */
+  screenshots_expired: boolean;
 }
 
 /** The caller's own Feedback, newest first; open even after access is revoked. */

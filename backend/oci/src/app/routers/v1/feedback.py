@@ -17,6 +17,7 @@ from starlette.datastructures import UploadFile
 from app.current_user import CurrentUserDep
 from app.db import SessionDep
 from app.errors import APIError, NotFoundError
+from app.feedback_retention import purge_expired_screenshots
 from app.models import Feedback, FeedbackScreenshot
 
 router = APIRouter(prefix="/api/v1/feedback", tags=["feedback"])
@@ -73,6 +74,8 @@ class ScreenshotRead(BaseModel):
     id: int
     content_type: str
     size: int
+    # True once the retention purge (#619) deleted its bytes.
+    expired: bool = False
 
 
 class FeedbackSent(BaseModel):
@@ -132,6 +135,7 @@ class MyFeedbackItem(BaseModel):
     resolved_at: datetime | None
     issue_number: int | None
     issue_url: str | None
+    screenshots_expired: bool
 
 
 class MyFeedbackList(BaseModel):
@@ -139,17 +143,42 @@ class MyFeedbackList(BaseModel):
 
 
 @router.get("")
-async def list_my_feedback(session: SessionDep, user: CurrentUserDep) -> MyFeedbackList:
+async def list_my_feedback(
+    request: Request, session: SessionDep, user: CurrentUserDep
+) -> MyFeedbackList:
     """The signed-in User's own Feedback, newest first. Read-only, and open
     to a User whose access was revoked. Feedback is not owner-filtered, so
-    this filters on `user_id` explicitly."""
+    this filters on `user_id` explicitly. Expired screenshots are purged
+    first (#619)."""
+    await purge_expired_screenshots(request, session)
     rows = await session.scalars(
         select(Feedback)
         .where(Feedback.user_id == user.id)
         .order_by(Feedback.created_at.desc(), Feedback.id.desc())
     )
+    feedbacks = list(rows)
+    expired_ids = set(
+        await session.scalars(
+            select(FeedbackScreenshot.feedback_id)
+            .where(
+                FeedbackScreenshot.feedback_id.in_([f.id for f in feedbacks]),
+                FeedbackScreenshot.data.is_(None),
+            )
+            .distinct()
+        )
+    )
     return MyFeedbackList(
-        items=[MyFeedbackItem.model_validate(row, from_attributes=True) for row in rows]
+        items=[
+            MyFeedbackItem(
+                **{
+                    name: getattr(row, name)
+                    for name in MyFeedbackItem.model_fields
+                    if name != "screenshots_expired"
+                },
+                screenshots_expired=row.id in expired_ids,
+            )
+            for row in feedbacks
+        ]
     )
 
 
@@ -219,10 +248,16 @@ async def send_feedback(
 
 @router.get("/{feedback_id}/screenshots/{screenshot_id}")
 async def read_screenshot(
-    feedback_id: int, screenshot_id: int, session: SessionDep, user: CurrentUserDep
+    feedback_id: int,
+    screenshot_id: int,
+    request: Request,
+    session: SessionDep,
+    user: CurrentUserDep,
 ) -> Response:
     """The image itself: only for the reporter and Admins. Anyone else gets
-    the same 404 as for an image that does not exist."""
+    the same 404 as for an image that does not exist, or whose bytes were
+    purged (#619)."""
+    await purge_expired_screenshots(request, session)
     row = (
         await session.execute(
             select(FeedbackScreenshot, Feedback.user_id)

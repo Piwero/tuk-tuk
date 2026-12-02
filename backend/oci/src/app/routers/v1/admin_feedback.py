@@ -16,6 +16,7 @@ from app.crypto import decrypt_credential
 from app.current_user import require_admin
 from app.db import SessionDep
 from app.errors import APIError, NotFoundError
+from app.feedback_retention import purge_expired_screenshots
 from app.feedback_rewrite import rewrite_feedback
 from app.github_source import (
     CreatedIssue,
@@ -78,6 +79,7 @@ class InboxDetail(BaseModel):
     description: str
     context: InboxContext
     screenshots: list[ScreenshotRead]
+    screenshots_expired: bool
     dismissal_reason: str | None
     resolved_at: datetime | None
     issue_number: int | None
@@ -98,8 +100,9 @@ def _preview(description: str) -> str:
 
 
 @router.get("")
-async def list_feedback(session: SessionDep) -> InboxList:
+async def list_feedback(request: Request, session: SessionDep) -> InboxList:
     """Every User's Feedback, newest first."""
+    await purge_expired_screenshots(request, session)
     rows = await session.execute(
         select(Feedback, User.username)
         .join(User, User.id == Feedback.user_id)
@@ -175,10 +178,12 @@ async def _load(session: SessionDep, feedback_id: int) -> tuple[Feedback, str]:
 
 
 async def _detail(session: SessionDep, feedback: Feedback, username: str) -> InboxDetail:
-    screenshots = await session.scalars(
-        select(FeedbackScreenshot)
-        .where(FeedbackScreenshot.feedback_id == feedback.id)
-        .order_by(FeedbackScreenshot.position)
+    screenshots = list(
+        await session.scalars(
+            select(FeedbackScreenshot)
+            .where(FeedbackScreenshot.feedback_id == feedback.id)
+            .order_by(FeedbackScreenshot.position)
+        )
     )
     return InboxDetail(
         id=feedback.id,
@@ -195,8 +200,12 @@ async def _detail(session: SessionDep, feedback: Feedback, username: str) -> Inb
             client_time=feedback.client_time,
         ),
         screenshots=[
-            ScreenshotRead(id=s.id, content_type=s.content_type, size=s.size) for s in screenshots
+            ScreenshotRead(
+                id=s.id, content_type=s.content_type, size=s.size, expired=s.data is None
+            )
+            for s in screenshots
         ],
+        screenshots_expired=any(s.data is None for s in screenshots),
         dismissal_reason=feedback.dismissal_reason,
         resolved_at=feedback.resolved_at,
         issue_number=feedback.issue_number,
@@ -342,7 +351,8 @@ async def rewrite_draft(
 
 
 @router.get("/{feedback_id}")
-async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
+async def read_feedback(feedback_id: int, request: Request, session: SessionDep) -> InboxDetail:
+    await purge_expired_screenshots(request, session)
     return await _detail(session, *await _load(session, feedback_id))
 
 

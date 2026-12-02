@@ -577,7 +577,7 @@ export interface FakeFeedback {
     client_time: string;
   };
   /** Images attached to it (#615); the fake keeps only their metadata. */
-  screenshots?: { id: number; content_type: string; size: number }[];
+  screenshots?: { id: number; content_type: string; size: number; expired?: boolean }[];
 }
 
 /** An invitation (#586), as the admin invitations API keeps it. The fake
@@ -3009,7 +3009,11 @@ export function installFakeApi({
             created_at: item.created_at,
             description: item.description,
             context: item.context,
-            screenshots: item.screenshots ?? [],
+            screenshots: (item.screenshots ?? []).map((shot) => ({
+              ...shot,
+              expired: shot.expired === true,
+            })),
+            screenshots_expired: (item.screenshots ?? []).some((shot) => shot.expired === true),
             dismissal_reason: item.dismissal_reason ?? null,
             resolved_at: item.resolved_at ?? null,
             issue_number: item.issue_number ?? null,
@@ -3087,6 +3091,7 @@ export function installFakeApi({
           resolved_at: item.resolved_at ?? null,
           issue_number: item.issue_number ?? null,
           issue_url: item.issue_url ?? null,
+          screenshots_expired: (item.screenshots ?? []).some((shot) => shot.expired === true),
         })),
       });
     }

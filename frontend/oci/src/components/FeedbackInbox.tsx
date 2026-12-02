@@ -197,14 +197,16 @@ function InboxDetail({
   }
 
   function downloadScreenshots(detailValue: InboxFeedbackDetail): void {
-    detailValue.screenshots.forEach((shot, index) => {
-      const link = document.createElement("a");
-      link.href = feedbackScreenshotUrl(detailValue.id, shot.id);
-      link.download = `feedback-${detailValue.id}-screenshot-${index + 1}.${IMAGE_EXTENSIONS[shot.content_type] ?? "png"}`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    });
+    detailValue.screenshots
+      .filter((shot) => !shot.expired)
+      .forEach((shot, index) => {
+        const link = document.createElement("a");
+        link.href = feedbackScreenshotUrl(detailValue.id, shot.id);
+        link.download = `feedback-${detailValue.id}-screenshot-${index + 1}.${IMAGE_EXTENSIONS[shot.content_type] ?? "png"}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      });
   }
 
   async function change(action: () => Promise<InboxFeedbackDetail>): Promise<void> {
@@ -276,18 +278,23 @@ function InboxDetail({
             <dt>Sent at</dt>
             <dd>{formatWhen(detail.value.context.client_time)}</dd>
           </dl>
-          {detail.value.screenshots.length > 0 && (
+          {detail.value.screenshots_expired && (
+            <p className="feedback-expired">Screenshots expired</p>
+          )}
+          {detail.value.screenshots.some((shot) => !shot.expired) && (
             <>
               <h3>Screenshots</h3>
               <ul className="feedback-screenshots">
-                {detail.value.screenshots.map((shot, index) => (
-                  <li key={shot.id}>
-                    <img
-                      src={feedbackScreenshotUrl(detail.value.id, shot.id)}
-                      alt={`Screenshot ${index + 1}`}
-                    />
-                  </li>
-                ))}
+                {detail.value.screenshots
+                  .filter((shot) => !shot.expired)
+                  .map((shot, index) => (
+                    <li key={shot.id}>
+                      <img
+                        src={feedbackScreenshotUrl(detail.value.id, shot.id)}
+                        alt={`Screenshot ${index + 1}`}
+                      />
+                    </li>
+                  ))}
               </ul>
             </>
           )}
@@ -336,7 +343,7 @@ function InboxDetail({
                 Posted as{" "}
                 <IssueLink number={detail.value.issue_number} url={detail.value.issue_url} />
               </p>
-              {detail.value.screenshots.length > 0 && (
+              {detail.value.screenshots.some((shot) => !shot.expired) && (
                 <button
                   type="button"
                   className="btn-secondary"
@@ -566,6 +573,7 @@ export function MyFeedbackList(): React.JSX.Element {
                 <IssueLink number={item.issue_number} url={item.issue_url} />
               </p>
               <p className="feedback-description">{item.description}</p>
+              {item.screenshots_expired && <p className="feedback-expired">Screenshots expired</p>}
               {item.status === "dismissed" && item.dismissal_reason !== null && (
                 <p className="feedback-reason">Reason: {item.dismissal_reason}</p>
               )}
