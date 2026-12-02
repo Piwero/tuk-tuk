@@ -16,7 +16,7 @@ interface HabitCardStatsProps {
   /** Fired when a day in the strip is tapped (YYYY-MM-DD). Null makes the
    * strip a picture rather than a control — an archived Habit is a record,
    * not something to still be checking in on. */
-  onToggleDay: ((day: string) => void) | null;
+  onToggleDay: ((day: string, origin: Element) => void) | null;
   /** False where the Streak is already shown beside the strip (the week grid). */
   showStreak?: boolean;
 }
@@ -68,7 +68,7 @@ export function HabitCardStats({
               onToggle={
                 onToggleDay === null || state === "paused" || state === "skipped"
                   ? null
-                  : () => onToggleDay(day)
+                  : (event) => onToggleDay(day, event.currentTarget)
               }
             />
           );
@@ -90,7 +90,7 @@ function StripDay({
   className: string;
   label: string;
   level: number;
-  onToggle: (() => void) | null;
+  onToggle: ((event: React.MouseEvent<HTMLButtonElement>) => void) | null;
 }): React.JSX.Element {
   const { open, handlers } = useHoverHint();
   return (

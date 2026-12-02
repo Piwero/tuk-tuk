@@ -37,8 +37,9 @@
     }
 
     .habit-chip[aria-pressed="true"] {
-      background: var(--accent-soft);
-      border-color: var(--accent-border);
+      background: var(--success-soft);
+      border-color: var(--success-border-strong);
+      color: var(--text-success);
     }
 
     .habit-chip-progress {

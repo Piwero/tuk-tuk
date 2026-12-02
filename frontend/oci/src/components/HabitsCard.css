@@ -17,6 +17,21 @@
   .rail-habit-check {
     min-width: var(--tap-target, 44px);
     min-height: var(--tap-target, 44px);
+    transition:
+      background var(--duration-base) var(--ease-out),
+      border-color var(--duration-base) var(--ease-out),
+      color var(--duration-base) var(--ease-out);
+  }
+  /* Done reads green at a glance, as on the Habits page; the ✓ and the
+   "Done" / n/n text still say it for anyone who can't tell the colours. */
+  .rail-habit-check[aria-pressed="true"] {
+    border-color: var(--success);
+    background: var(--success);
+    color: var(--text-on-fill);
+  }
+  .rail-habit-check[aria-pressed="true"]:hover {
+    border-color: var(--success);
+    background: var(--success);
   }
   .rail-habit-name {
     flex: 1;
@@ -26,5 +41,9 @@
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
     color: var(--text-secondary);
+  }
+  .rail-habit.complete .rail-habit-progress {
+    color: var(--text-success);
+    font-weight: var(--weight-medium);
   }
 }
