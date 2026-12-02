@@ -15,6 +15,7 @@ import {
   fetchAssistantConfig,
   fetchAssistantStatus,
   fetchCurrentUser,
+  fetchMyFeedback,
   fetchGoogleAccounts,
   fetchGoogleCalendars,
   fetchGoogleStatus,
@@ -64,7 +65,7 @@ import { ProfileCard } from "./ProfileCard";
 import { QuietHoursSettings } from "./QuietHoursSettings";
 import { ReminderNotificationsSettings } from "./ReminderNotificationsSettings";
 import { ApiTokensCard } from "./ApiTokensCard";
-import { FeedbackInbox } from "./FeedbackInbox";
+import { FeedbackInbox, MyFeedbackList } from "./FeedbackInbox";
 import { NewCountBadge } from "./NewCountBadge";
 import { UsersPanel } from "./UsersPanel";
 
@@ -93,6 +94,9 @@ interface SettingsViewProps extends Omit<MyAccountPanelProps, "user" | "onUserCh
   onUserChange?: (user: CurrentUser) => void;
   /** How much Feedback is New, for the Feedback tab's badge (#620). */
   newFeedbackCount?: number;
+  /** Heard after an Admin dismisses or reopens Feedback, so the badge can
+   * be re-read (#616). */
+  onFeedbackChanged?: () => void;
 }
 
 const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
@@ -941,6 +945,7 @@ export function SettingsView({
   onTabChange,
   onUserChange,
   newFeedbackCount = 0,
+  onFeedbackChanged,
   ...accountProps
 }: SettingsViewProps): React.JSX.Element {
   const [user, setStoredUser] = useState<CurrentUser | null>(null);
@@ -973,6 +978,34 @@ export function SettingsView({
     }
   }, [tab, user, onTabChange]);
 
+  // My feedback (#616) is for a User who may send Feedback, and stays for one
+  // whose access was revoked while they still have past items.
+  const canSendFeedback = user?.can_send_feedback === true;
+  const [hasPastFeedback, setHasPastFeedback] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (user === null || canSendFeedback) {
+      return;
+    }
+    let cancelled = false;
+    fetchMyFeedback().then(
+      (page) => {
+        if (!cancelled) setHasPastFeedback(page.items.length > 0);
+      },
+      () => {
+        if (!cancelled) setHasPastFeedback(false);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [user, canSendFeedback]);
+  const showMyFeedback = canSendFeedback || hasPastFeedback === true;
+  useEffect(() => {
+    if (tab === "my-feedback" && user !== null && !canSendFeedback && hasPastFeedback === false) {
+      onTabChange("account", { replace: true });
+    }
+  }, [tab, user, canSendFeedback, hasPastFeedback, onTabChange]);
+
   function tabLink(target: SettingsTab, label: string, badge = 0): React.JSX.Element {
     return (
       <a
@@ -996,6 +1029,7 @@ export function SettingsView({
       <nav aria-label="Settings" className="settings-tabs">
         {tabLink("account", "My account")}
         {tabLink("github", "GitHub")}
+        {showMyFeedback && tabLink("my-feedback", "My feedback")}
         {isAdmin && tabLink("users", "Users")}
         {isAdmin && tabLink("feedback", "Feedback", newFeedbackCount)}
       </nav>
@@ -1003,8 +1037,10 @@ export function SettingsView({
         <MyAccountPanel {...accountProps} user={user} onUserChange={setUser} />
       ) : tab === "github" ? (
         <GitHubSettingsPanel />
+      ) : tab === "my-feedback" ? (
+        user !== null && <MyFeedbackList />
       ) : tab === "feedback" ? (
-        isAdmin && <FeedbackInbox />
+        isAdmin && <FeedbackInbox onChanged={onFeedbackChanged} />
       ) : (
         isAdmin && user !== null && <UsersPanel currentUser={user} onAccessLost={refreshUser} />
       )}
