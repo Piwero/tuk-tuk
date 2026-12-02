@@ -36,13 +36,13 @@ export function HabitsCard({ habitsHref, onOpenHabits, habits }: HabitsCardProps
                 const { habit, streak } = item;
                 const { complete, label, progress } = habitCheckInState(item);
                 return (
-                  <li key={habit.id} className="rail-habit">
+                  <li key={habit.id} className={`rail-habit${complete ? " complete" : ""}`}>
                     <button
                       type="button"
                       className="btn-secondary rail-habit-check"
                       aria-label={label}
                       aria-pressed={complete}
-                      onClick={() => void checkIn(item)}
+                      onClick={(event) => void checkIn(item, event.currentTarget)}
                     >
                       {complete ? "✓" : "+"}
                     </button>

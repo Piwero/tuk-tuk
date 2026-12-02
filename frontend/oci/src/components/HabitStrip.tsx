@@ -20,7 +20,7 @@ export function HabitStrip({ habits }: { habits: TodayHabits }) {
               className="habit-chip"
               aria-label={label}
               aria-pressed={complete}
-              onClick={() => void habits.checkIn(item)}
+              onClick={(event) => void habits.checkIn(item, event.currentTarget)}
             >
               <span aria-hidden="true">{complete ? "✓" : "+"}</span>
               <span className="habit-chip-name">{item.habit.name}</span>

@@ -16,7 +16,8 @@ export interface TodayHabits {
   /** Reads today's scheduled Habits; a new identity after each Check-in. */
   load: () => Promise<TodayHabit[]>;
   /** One tap: Boolean checks in (or undoes), Numeric adds a step (#447, #461). */
-  checkIn: (item: TodayHabit) => Promise<void>;
+  /** `origin` is the tapped control: a tap that completes the Habit bursts from it. */
+  checkIn: (item: TodayHabit, origin?: Element | null) => Promise<void>;
 }
 
 /** The single Check-in path for the Day rail Habits card and the mobile chip
@@ -42,11 +43,11 @@ export function useTodayHabits(): TodayHabits {
   }, [today, version]);
 
   const checkIn = useCallback(
-    async ({ habit, value }: TodayHabit): Promise<void> => {
+    async ({ habit, value }: TodayHabit, origin?: Element | null): Promise<void> => {
       if (pending.current.has(habit.id)) return;
       pending.current.add(habit.id);
       try {
-        await tapCheckIn(habit, today, value);
+        await tapCheckIn(habit, today, value, origin);
         setVersion((n) => n + 1);
       } catch {
         // Leave things as they were; the tap can be repeated.

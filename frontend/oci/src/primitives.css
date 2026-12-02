@@ -382,4 +382,76 @@
     white-space: nowrap;
     border: 0;
   }
+
+  /* The Habit completion firework (see celebration.ts): a ring and a ring of
+   * sparks thrown out from the tapped control's centre, in the success green
+   * with accent and amber flecks. Fixed to the viewport and pointer-transparent,
+   * so it never shifts layout or eats a tap. Reduced motion never mounts it. */
+  .celebration {
+    position: fixed;
+    z-index: var(--z-toast);
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+  .celebration::before {
+    content: "";
+    position: absolute;
+    left: calc(-1 * var(--celebration-reach));
+    top: calc(-1 * var(--celebration-reach));
+    width: calc(2 * var(--celebration-reach));
+    height: calc(2 * var(--celebration-reach));
+    border: 2px solid var(--success);
+    border-radius: var(--radius-full);
+    opacity: 0;
+    animation: celebration-ring 420ms var(--ease-out);
+  }
+  .celebration-spark {
+    position: absolute;
+    left: -3px;
+    top: -3px;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    background: var(--success);
+    opacity: 0;
+    animation: celebration-spark 560ms var(--ease-out);
+  }
+  .celebration-spark:nth-child(3n + 2) {
+    background: var(--accent);
+  }
+  .celebration-spark:nth-child(3n) {
+    background: var(--warning);
+  }
+  .celebration-spark:nth-child(even) {
+    width: 4px;
+    height: 4px;
+    left: -2px;
+    top: -2px;
+    animation-delay: 40ms;
+  }
+  @keyframes celebration-spark {
+    0% {
+      opacity: 1;
+      transform: rotate(var(--celebration-angle)) translateY(0) scale(1);
+    }
+    70% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: rotate(var(--celebration-angle)) translateY(calc(-1 * var(--celebration-reach)))
+        scale(0.4);
+    }
+  }
+  @keyframes celebration-ring {
+    0% {
+      opacity: 0.6;
+      transform: scale(0.3);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(1);
+    }
+  }
 }

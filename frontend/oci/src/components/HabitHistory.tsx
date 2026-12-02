@@ -78,8 +78,8 @@ export function HabitHistory({ habit, onChanged }: HabitHistoryProps): React.JSX
 
   /** Backfill (or edit) a day's Check-in, on the same rule as the card's
    * recent-days strip (see tapCheckIn). */
-  async function tapDay(day: string): Promise<void> {
-    await tapCheckIn(habit, day, valueOf(day));
+  async function tapDay(day: string, origin?: Element): Promise<void> {
+    await tapCheckIn(habit, day, valueOf(day), origin);
     await load();
     onChanged();
   }
@@ -132,7 +132,7 @@ export function HabitHistory({ habit, onChanged }: HabitHistoryProps): React.JSX
                   // repeat editor's weekday order).
                   index === 0 ? { gridColumnStart: ((monthStart.getDay() + 6) % 7) + 1 } : undefined
                 }
-                onClick={() => void tapDay(day)}
+                onClick={(event) => void tapDay(day, event.currentTarget)}
               >
                 {Number(day.slice(8, 10))}
               </button>

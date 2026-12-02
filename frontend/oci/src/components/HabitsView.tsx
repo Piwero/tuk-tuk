@@ -146,9 +146,9 @@ export function HabitsView({
    * toggles; a Numeric day accumulates one step, and a tap on a day that
    * already met its Target clears it. Backfilling a missed day is the same
    * gesture as checking today in, so it needs no separate screen. */
-  async function toggleDay(habit: Habit, day: string): Promise<void> {
+  async function toggleDay(habit: Habit, day: string, origin?: Element): Promise<void> {
     await writeDay(habit, day, async () => {
-      const saved = await tapCheckIn(habit, day, valueOn(habit, day));
+      const saved = await tapCheckIn(habit, day, valueOn(habit, day), origin);
       if (day !== today) {
         return;
       }
@@ -325,7 +325,7 @@ export function HabitsView({
                   className={className}
                   aria-label={label}
                   aria-pressed={value > 0}
-                  onClick={() => void toggleDay(habit, day)}
+                  onClick={(event) => void toggleDay(habit, day, event.currentTarget)}
                 >
                   {state === "done" && <Icon name="check" size={12} />}
                   {state === "open-today" && (
@@ -513,7 +513,7 @@ export function HabitsView({
                       habit={habit}
                       stats={statsByHabit.get(habit.id)}
                       today={today}
-                      onToggleDay={(day) => void toggleDay(habit, day)}
+                      onToggleDay={(day, origin) => void toggleDay(habit, day, origin)}
                       showStreak={false}
                     />
                   </div>
