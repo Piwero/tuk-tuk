@@ -8,15 +8,18 @@ of them sit behind `require_admin`. The draft (#621) is the only thing an Admin 
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 
+from app.crypto import decrypt_credential
 from app.current_user import require_admin
 from app.db import SessionDep
 from app.errors import APIError, NotFoundError
+from app.feedback_rewrite import rewrite_feedback
 from app.models import Feedback, FeedbackScreenshot, User
 from app.routers.v1.feedback import ScreenshotRead, Viewport
+from app.user_settings import CurrentUserSettings
 
 router = APIRouter(
     prefix="/api/v1/admin/feedback",
@@ -227,5 +230,53 @@ async def reset_draft(feedback_id: int, session: SessionDep) -> Draft:
     feedback.draft_title = None
     feedback.draft_body = None
     feedback.draft_kind = None
+    await session.commit()
+    return _draft_of(feedback)
+
+
+@router.post("/{feedback_id}/rewrite")
+async def rewrite_draft(
+    feedback_id: int,
+    request: Request,
+    session: SessionDep,
+    user_settings: CurrentUserSettings,
+) -> Draft:
+    """Rewrite with AI (#618): the clicking Admin's own Assistant provider
+    replaces the draft's title and body; the original and the draft's kind
+    are untouched. Text only: no screenshots are sent."""
+    feedback = await _open_feedback(session, feedback_id)
+    _editable(feedback)
+    base_url = user_settings.assistant_base_url
+    model = user_settings.assistant_model
+    encrypted = user_settings.encrypted_assistant_api_key
+    api_key = None
+    if encrypted is not None:
+        assert request.app.state.settings.app_master_key is not None
+        try:
+            api_key = decrypt_credential(encrypted, key=request.app.state.settings.app_master_key)
+        except ValueError:
+            api_key = None
+    if not base_url or not model or api_key is None:
+        raise APIError(
+            409, "assistant_not_configured", "Set up your Assistant provider to rewrite with AI"
+        )
+    current = _draft_of(feedback)
+    title, body = await rewrite_feedback(
+        base_url,
+        model,
+        api_key,
+        kind=current.kind,
+        description=feedback.description,
+        context={
+            "app_version": feedback.app_version,
+            "route": feedback.route,
+            "user_agent": feedback.user_agent,
+            "viewport": {"width": feedback.viewport_width, "height": feedback.viewport_height},
+            "client_time": feedback.client_time.isoformat(),
+        },
+    )
+    feedback.draft_title = title
+    feedback.draft_body = body
+    feedback.draft_kind = current.kind
     await session.commit()
     return _draft_of(feedback)

@@ -128,6 +128,10 @@ class StubProvider:
             "priority_phrase": priority_phrase,
         }
 
+    def set_response(self, content: object) -> None:
+        """Answers every completion with `content`, whatever its shape."""
+        self._server.extraction = content  # type: ignore[attr-defined]
+
     def set_malformed_extraction(self) -> None:
         self._server.extraction = "not an object"  # type: ignore[attr-defined]
 

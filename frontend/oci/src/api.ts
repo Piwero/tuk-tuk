@@ -320,6 +320,13 @@ export function resetFeedbackDraft(id: number): Promise<FeedbackDraft> {
   return request(`/api/v1/admin/feedback/${id}/draft`, { method: "DELETE" });
 }
 
+/** Rewrite with AI (#618): the clicking Admin's own Assistant provider
+ * replaces the draft's title and body; the original never changes. Rejects
+ * 409 `assistant_not_configured` / `feedback_locked`, 502 `assistant_failed`. */
+export function rewriteFeedbackDraft(id: number): Promise<FeedbackDraft> {
+  return request(`/api/v1/admin/feedback/${id}/rewrite`, { method: "POST" });
+}
+
 /** How much Feedback is still New: the Admin's badge. */
 export function fetchNewFeedbackCount(): Promise<{ new: number }> {
   return request("/api/v1/admin/feedback/count");
