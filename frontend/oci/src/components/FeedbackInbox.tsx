@@ -2,6 +2,7 @@ import "./FeedbackInbox.css";
 import { useEffect, useState } from "react";
 
 import {
+  dismissFeedback,
   type FeedbackKind,
   type FeedbackStatus,
   feedbackScreenshotUrl,
@@ -9,9 +10,12 @@ import {
   fetchFeedbackDetail,
   fetchFeedbackDraft,
   fetchFeedbackInbox,
+  fetchMyFeedback,
   type InboxFeedback,
   type InboxFeedbackDetail,
   ApiError,
+  type MyFeedback,
+  reopenFeedback,
   resetFeedbackDraft,
   rewriteFeedbackDraft,
   saveFeedbackDraft,
@@ -37,13 +41,14 @@ function formatWhen(iso: string): string {
 type Load<T> = { kind: "loading" } | { kind: "failed" } | { kind: "loaded"; value: T };
 
 /** Settings › Feedback (ADR 0023, #620): every User's Feedback, shared by all
- * Admins. Read-only here: a row opens its detail. */
-export function FeedbackInbox(): React.JSX.Element {
+ * Admins. A row opens its detail, where an Admin dismisses or reopens it
+ * (#616); `onChanged` lets the New badge be re-read afterwards. */
+export function FeedbackInbox({ onChanged }: { onChanged?: () => void }): React.JSX.Element {
   const [openId, setOpenId] = useState<number | null>(null);
   return openId === null ? (
     <InboxList onOpen={setOpenId} />
   ) : (
-    <InboxDetail id={openId} onBack={() => setOpenId(null)} />
+    <InboxDetail id={openId} onBack={() => setOpenId(null)} onChanged={onChanged} />
   );
 }
 
@@ -112,9 +117,35 @@ function InboxList({ onOpen }: { onOpen: (id: number) => void }): React.JSX.Elem
   );
 }
 
-function InboxDetail({ id, onBack }: { id: number; onBack: () => void }): React.JSX.Element {
+function InboxDetail({
+  id,
+  onBack,
+  onChanged,
+}: {
+  id: number;
+  onBack: () => void;
+  onChanged?: () => void;
+}): React.JSX.Element {
   const [detail, setDetail] = useState<Load<InboxFeedbackDetail>>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function change(action: () => Promise<InboxFeedbackDetail>): Promise<void> {
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await action();
+      setDetail({ kind: "loaded", value: updated });
+      setReason("");
+      onChanged?.();
+    } catch {
+      setError("Couldn't update this feedback. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -154,6 +185,9 @@ function InboxDetail({ id, onBack }: { id: number; onBack: () => void }): React.
             </p>
           </header>
           <p className="feedback-description">{detail.value.description}</p>
+          {detail.value.status === "dismissed" && detail.value.dismissal_reason !== null && (
+            <p className="feedback-reason">Reason: {detail.value.dismissal_reason}</p>
+          )}
           <h3>Captured context</h3>
           <dl className="feedback-context">
             <dt>App version</dt>
@@ -183,6 +217,44 @@ function InboxDetail({ id, onBack }: { id: number; onBack: () => void }): React.
             </>
           )}
           <DraftEditor id={id} locked={detail.value.status === "posted"} />
+          {detail.value.status === "new" && (
+            <div className="feedback-actions">
+              <label className="feedback-reason-field">
+                Reason (optional)
+                <textarea
+                  value={reason}
+                  maxLength={1000}
+                  rows={2}
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy}
+                onClick={() => void change(() => dismissFeedback(id, reason.trim() || null))}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {detail.value.status === "dismissed" && (
+            <div className="feedback-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy}
+                onClick={() => void change(() => reopenFeedback(id))}
+              >
+                Reopen
+              </button>
+            </div>
+          )}
+          {error !== "" && (
+            <p role="alert" className="feedback-error">
+              {error}
+            </p>
+          )}
         </>
       )}
     </section>
@@ -337,6 +409,59 @@ function DraftEditor({ id, locked }: { id: number; locked: boolean }): React.JSX
             </div>
           )}
         </>
+      )}
+    </section>
+  );
+}
+
+/** Settings › My feedback (#616): the signed-in User's own Feedback, read-only,
+ * with where each stands and, once dismissed, why. */
+export function MyFeedbackList(): React.JSX.Element {
+  const [list, setList] = useState<Load<MyFeedback[]>>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setList({ kind: "loading" });
+    fetchMyFeedback().then(
+      (page) => {
+        if (!cancelled) setList({ kind: "loaded", value: page.items });
+      },
+      () => {
+        if (!cancelled) setList({ kind: "failed" });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
+
+  return (
+    <section aria-label="My feedback" className="feedback-inbox">
+      {list.kind === "loading" && <SkeletonRows label="Loading feedback" count={3} />}
+      {list.kind === "failed" && (
+        <LoadError what="your feedback" onRetry={() => setAttempt((n) => n + 1)} />
+      )}
+      {list.kind === "loaded" && list.value.length === 0 && (
+        <p className="feedback-empty">You haven't sent any feedback yet</p>
+      )}
+      {list.kind === "loaded" && list.value.length > 0 && (
+        <ul className="feedback-mine">
+          {list.value.map((item) => (
+            <li key={item.id} className="feedback-mine-item">
+              <p className="feedback-meta">
+                <span>{KIND_LABELS[item.kind]}</span> · {formatWhen(item.created_at)} ·{" "}
+                <span className={`feedback-status ${item.status}`}>
+                  {STATUS_LABELS[item.status]}
+                </span>
+              </p>
+              <p className="feedback-description">{item.description}</p>
+              {item.status === "dismissed" && item.dismissal_reason !== null && (
+                <p className="feedback-reason">Reason: {item.dismissal_reason}</p>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

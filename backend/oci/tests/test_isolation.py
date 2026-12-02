@@ -291,6 +291,10 @@ READS: dict[str, Read] = {
         get(lambda a, me: f"/api/v1/events?range_start={a.today}&range_end={a.today}")
     ),
     "api tokens": Read(get(lambda a, me: TOKENS)),
+    "my feedback": Read(
+        get(lambda a, me: "/api/v1/feedback"),
+        rows=lambda body, a: [r for r in body["items"] if MARKER in r["description"]],
+    ),
 }
 
 ASSISTANT_READ = Read(
@@ -779,6 +783,20 @@ def connect_google(
     return account["id"], calendar["id"]
 
 
+def feedback_submission(description: str) -> dict[str, Any]:
+    return {
+        "kind": "bug",
+        "description": description,
+        "context": {
+            "app_version": "3.8.7",
+            "route": "/",
+            "user_agent": "test",
+            "viewport": {"width": 1, "height": 1},
+            "client_time": "2026-05-01T09:30:00Z",
+        },
+    }
+
+
 def build_alice(
     alice: Actor,
     calendar_source: FakeCalendarSource,
@@ -929,6 +947,7 @@ def build_alice(
         f"/api/v1/stand-up/entries/{today}/bullets",
         {"section": "today", "text": "alice bullet"},
     )
+    alice.ok("POST", "/api/v1/feedback", feedback_submission("alice feedback"))
     return AliceWorld(
         today=today,
         inbox=inbox,
@@ -974,6 +993,7 @@ def build_bea(bea: Actor, assistant: StubChatProvider, today: date) -> World:
         f"/api/v1/stand-up/entries/{today}/bullets",
         {"section": "today", "text": "bea bullet"},
     )
+    bea.ok("POST", "/api/v1/feedback", feedback_submission("bea feedback"))
     return World(
         today=today,
         inbox=inbox,
@@ -1016,6 +1036,9 @@ def pair(
     with TestClient(app, follow_redirects=False) as client:
         create_user_row(app, "alice", "alice@example.com")
         create_user_row(app, "bea", "bea@example.com")
+        # Feedback is Admin-granted; both may send, so Bea's empty answer is
+        # down to whose rows they are, not to a missing permission.
+        run_sql(database_url, "UPDATE users SET can_send_feedback = true")
         alices_token = create_api_token(client, "alice", "alice token")["id"]
         alice = Actor(client, sign_in(client, "alice"))
         bea = Actor(client, sign_in(client, "bea"))

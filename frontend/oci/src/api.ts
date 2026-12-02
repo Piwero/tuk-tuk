@@ -272,6 +272,10 @@ export interface InboxFeedback {
   reporter: FeedbackReporter;
   created_at: string;
   preview: string;
+  /** Why an Admin dismissed it, if they said (#616). */
+  dismissal_reason: string | null;
+  /** When it was dismissed or posted; null while New. */
+  resolved_at: string | null;
 }
 
 /** An inbox item opened: the original description and the captured context. */
@@ -325,6 +329,36 @@ export function resetFeedbackDraft(id: number): Promise<FeedbackDraft> {
  * 409 `assistant_not_configured` / `feedback_locked`, 502 `assistant_failed`. */
 export function rewriteFeedbackDraft(id: number): Promise<FeedbackDraft> {
   return request(`/api/v1/admin/feedback/${id}/rewrite`, { method: "POST" });
+}
+
+/** New -> Dismissed with an optional reason the reporter sees (#616). 409
+ * `feedback_not_new` unless it is New. */
+export function dismissFeedback(id: number, reason: string | null): Promise<InboxFeedbackDetail> {
+  return request(`/api/v1/admin/feedback/${id}/dismiss`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+/** Dismissed -> New again (#616). 409 `feedback_not_dismissed` otherwise. */
+export function reopenFeedback(id: number): Promise<InboxFeedbackDetail> {
+  return request(`/api/v1/admin/feedback/${id}/reopen`, { method: "POST" });
+}
+
+/** One of the signed-in User's own items in My Feedback (#616). */
+export interface MyFeedback {
+  id: number;
+  kind: FeedbackKind;
+  status: FeedbackStatus;
+  created_at: string;
+  description: string;
+  dismissal_reason: string | null;
+  resolved_at: string | null;
+}
+
+/** The caller's own Feedback, newest first; open even after access is revoked. */
+export function fetchMyFeedback(): Promise<{ items: MyFeedback[] }> {
+  return request("/api/v1/feedback");
 }
 
 /** How much Feedback is still New: the Admin's badge. */

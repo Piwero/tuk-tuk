@@ -562,6 +562,10 @@ export interface FakeFeedback {
   created_at: string;
   /** The Admin's saved draft (#621); absent until one is saved. */
   draft?: { title: string; body: string; kind: "bug" | "feature_request" };
+  /** Why an Admin dismissed it (#616); absent or null when none was given. */
+  dismissal_reason?: string | null;
+  /** When it was dismissed (or posted); cleared on reopen. */
+  resolved_at?: string | null;
   context: {
     app_version: string;
     route: string;
@@ -2894,6 +2898,8 @@ export function installFakeApi({
             reporter: reporter(item.user_id),
             created_at: item.created_at,
             preview: item.description,
+            dismissal_reason: item.dismissal_reason ?? null,
+            resolved_at: item.resolved_at ?? null,
           })),
         });
       }
@@ -2966,23 +2972,80 @@ export function installFakeApi({
         };
         return json({ ...item.draft, edited: true });
       }
-      const detailMatch = /^\/api\/v1\/admin\/feedback\/(\d+)$/.exec(url.pathname);
-      if (method === "GET" && detailMatch !== null) {
+      const detailMatch = /^\/api\/v1\/admin\/feedback\/(\d+)(?:\/(dismiss|reopen))?$/.exec(
+        url.pathname,
+      );
+      if (detailMatch !== null) {
         const item = state.feedback.find((candidate) => candidate.id === Number(detailMatch[1]));
         if (item === undefined) {
           return json({ error: { code: "not_found", message: "Feedback not found" } }, 404);
         }
-        return json({
+        const detail = (): Response =>
+          json({
+            id: item.id,
+            kind: item.kind,
+            status: item.status,
+            reporter: reporter(item.user_id),
+            created_at: item.created_at,
+            description: item.description,
+            context: item.context,
+            screenshots: item.screenshots ?? [],
+            dismissal_reason: item.dismissal_reason ?? null,
+            resolved_at: item.resolved_at ?? null,
+          });
+        if (method === "GET" && detailMatch[2] === undefined) {
+          return detail();
+        }
+        if (method === "POST" && detailMatch[2] === "dismiss") {
+          if (item.status !== "new") {
+            return json(
+              {
+                error: { code: "feedback_not_new", message: "Only New feedback can be dismissed" },
+              },
+              409,
+            );
+          }
+          const reason = ((body as { reason?: string | null } | undefined)?.reason ?? "").trim();
+          item.status = "dismissed";
+          item.dismissal_reason = reason === "" ? null : reason;
+          item.resolved_at = new Date().toISOString();
+          return detail();
+        }
+        if (method === "POST" && detailMatch[2] === "reopen") {
+          if (item.status !== "dismissed") {
+            return json(
+              {
+                error: {
+                  code: "feedback_not_dismissed",
+                  message: "Only dismissed feedback can be reopened",
+                },
+              },
+              409,
+            );
+          }
+          item.status = "new";
+          item.dismissal_reason = null;
+          item.resolved_at = null;
+          return detail();
+        }
+      }
+    }
+    if (method === "GET" && url.pathname === "/api/v1/feedback") {
+      const reader = sessionUser() as FakeUser;
+      const mine = state.feedback
+        .filter((item) => item.user_id === reader.id)
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+      return json({
+        items: mine.map((item) => ({
           id: item.id,
           kind: item.kind,
           status: item.status,
-          reporter: reporter(item.user_id),
           created_at: item.created_at,
           description: item.description,
-          context: item.context,
-          screenshots: item.screenshots ?? [],
-        });
-      }
+          dismissal_reason: item.dismissal_reason ?? null,
+          resolved_at: item.resolved_at ?? null,
+        })),
+      });
     }
     if (method === "POST" && url.pathname === "/api/v1/feedback") {
       const sender = sessionUser() as FakeUser;

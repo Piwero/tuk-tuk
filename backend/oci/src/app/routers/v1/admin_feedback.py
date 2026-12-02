@@ -28,6 +28,7 @@ router = APIRouter(
 )
 
 PREVIEW_LENGTH = 140
+MAX_REASON_LENGTH = 1000
 
 
 class Reporter(BaseModel):
@@ -50,6 +51,8 @@ class InboxItem(BaseModel):
     reporter: Reporter
     created_at: datetime
     preview: str
+    dismissal_reason: str | None
+    resolved_at: datetime | None
 
 
 class InboxList(BaseModel):
@@ -65,6 +68,12 @@ class InboxDetail(BaseModel):
     description: str
     context: InboxContext
     screenshots: list[ScreenshotRead]
+    dismissal_reason: str | None
+    resolved_at: datetime | None
+
+
+class Dismissal(BaseModel):
+    reason: str | None = Field(default=None, max_length=MAX_REASON_LENGTH)
 
 
 class NewCount(BaseModel):
@@ -93,6 +102,8 @@ async def list_feedback(session: SessionDep) -> InboxList:
                 reporter=Reporter(id=feedback.user_id, username=username),
                 created_at=feedback.created_at,
                 preview=_preview(feedback.description),
+                dismissal_reason=feedback.dismissal_reason,
+                resolved_at=feedback.resolved_at,
             )
             for feedback, username in rows
         ]
@@ -108,8 +119,7 @@ async def count_new(session: SessionDep) -> NewCount:
     return NewCount(new=new or 0)
 
 
-@router.get("/{feedback_id}")
-async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
+async def _load(session: SessionDep, feedback_id: int) -> tuple[Feedback, str]:
     row = (
         await session.execute(
             select(Feedback, User.username)
@@ -120,9 +130,13 @@ async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
     if row is None:
         raise NotFoundError("Feedback not found")
     feedback, username = row
+    return feedback, username
+
+
+async def _detail(session: SessionDep, feedback: Feedback, username: str) -> InboxDetail:
     screenshots = await session.scalars(
         select(FeedbackScreenshot)
-        .where(FeedbackScreenshot.feedback_id == feedback_id)
+        .where(FeedbackScreenshot.feedback_id == feedback.id)
         .order_by(FeedbackScreenshot.position)
     )
     return InboxDetail(
@@ -142,6 +156,8 @@ async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
         screenshots=[
             ScreenshotRead(id=s.id, content_type=s.content_type, size=s.size) for s in screenshots
         ],
+        dismissal_reason=feedback.dismissal_reason,
+        resolved_at=feedback.resolved_at,
     )
 
 
@@ -280,3 +296,38 @@ async def rewrite_draft(
     feedback.draft_kind = current.kind
     await session.commit()
     return _draft_of(feedback)
+
+
+@router.get("/{feedback_id}")
+async def read_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
+    return await _detail(session, *await _load(session, feedback_id))
+
+
+@router.post("/{feedback_id}/dismiss")
+async def dismiss_feedback(
+    feedback_id: int, payload: Dismissal, request: Request, session: SessionDep
+) -> InboxDetail:
+    """New -> Dismissed, with an optional reason the reporter sees. 409
+    `feedback_not_new` when it is already Dismissed or Posted (locked)."""
+    feedback, username = await _load(session, feedback_id)
+    if feedback.status != "new":
+        raise APIError(409, "feedback_not_new", "Only New feedback can be dismissed")
+    feedback.status = "dismissed"
+    feedback.dismissal_reason = (payload.reason or "").strip() or None
+    feedback.resolved_at = request.app.state.clock()
+    await session.commit()
+    return await _detail(session, feedback, username)
+
+
+@router.post("/{feedback_id}/reopen")
+async def reopen_feedback(feedback_id: int, session: SessionDep) -> InboxDetail:
+    """Dismissed -> New, forgetting the dismissal. 409
+    `feedback_not_dismissed` otherwise (a Posted item stays locked)."""
+    feedback, username = await _load(session, feedback_id)
+    if feedback.status != "dismissed":
+        raise APIError(409, "feedback_not_dismissed", "Only dismissed feedback can be reopened")
+    feedback.status = "new"
+    feedback.dismissal_reason = None
+    feedback.resolved_at = None
+    await session.commit()
+    return await _detail(session, feedback, username)
