@@ -1141,6 +1141,31 @@ def test_one_user_cannot_reach_another_users_rows(pair: Pair, probe: Probe) -> N
             assert MARKER in seen(response, probe, pair.assistant)
 
 
+def test_one_user_cannot_fetch_another_users_feedback_screenshot(pair: Pair) -> None:
+    """Screenshots are binary, so the JSON probes cannot send or judge them
+    (ADR 0023): Alice attaches one, and Bea gets a 404 and none of its bytes."""
+    image = b"\x89PNG\r\n\x1a\n" + b"alice-screenshot" * 4
+    pair.alice.client.cookies.clear()
+    sent = pair.alice.client.post(
+        "/api/v1/feedback",
+        data={"payload": json.dumps(feedback_submission("alice screenshot"))},
+        files=[("screenshots", ("a.png", image, "image/png"))],
+        headers=pair.alice.credentials,
+    )
+    assert sent.status_code == 201, sent.text
+    feedback = sent.json()
+    path = f"/api/v1/feedback/{feedback['id']}/screenshots/{feedback['screenshots'][0]['id']}"
+
+    response = pair.bea.request("GET", path)
+
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "not_found"
+    assert image not in response.content
+    own = pair.alice.request("GET", path)
+    assert own.status_code == 200
+    assert own.content == image
+
+
 def test_a_run_id_is_only_matched_among_the_users_own_sessions(pair: Pair) -> None:
     """Retry-safe saves (#546) look a run up by `client_run_id`: Bea reusing
     Alice's id records her own session rather than being handed Alice's."""

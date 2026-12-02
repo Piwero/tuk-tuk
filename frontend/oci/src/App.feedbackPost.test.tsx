@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -69,6 +69,30 @@ describe("Posting Feedback to GitHub", () => {
 
     expect(await within(detail).findByText(/GitHub Token for piwero/)).toBeInTheDocument();
     expect(within(detail).getByRole("button", { name: "Post to GitHub" })).toBeDisabled();
+  });
+
+  it("disables Post while the draft has unsaved edits, and re-enables it once saved", async () => {
+    installFakeApi({
+      users: [FAKE_ADMIN, BEA],
+      feedback: [feedback(1, { description: "The timer froze" })],
+      feedbackPosting: REPO_READY,
+    });
+    window.history.replaceState(null, "", "/settings/feedback");
+    const user = userEvent.setup();
+    render(<App />);
+
+    const detail = await openDetail(user, /The timer froze/);
+    const post = await within(detail).findByRole("button", { name: "Post to GitHub" });
+    await waitFor(() => expect(post).toBeEnabled());
+
+    await user.type(within(detail).getByRole("textbox", { name: "Body" }), " plus an edit");
+
+    expect(post).toBeDisabled();
+    expect(within(detail).getByText(/Save the draft to post your edits/)).toBeInTheDocument();
+
+    await user.click(within(detail).getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => expect(post).toBeEnabled());
   });
 
   it("posts, opens the issue in a new tab and shows the locked, linked result", async () => {

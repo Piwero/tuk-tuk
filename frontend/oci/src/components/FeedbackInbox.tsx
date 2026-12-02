@@ -161,6 +161,7 @@ function InboxDetail({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [posting, setPosting] = useState<FeedbackPosting | null>(null);
+  const [draftDirty, setDraftDirty] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -298,7 +299,11 @@ function InboxDetail({
               </ul>
             </>
           )}
-          <DraftEditor id={id} locked={detail.value.status === "posted"} />
+          <DraftEditor
+            id={id}
+            locked={detail.value.status === "posted"}
+            onDirtyChange={setDraftDirty}
+          />
           {detail.value.status === "new" && (
             <div className="feedback-actions">
               <label className="feedback-reason-field">
@@ -323,14 +328,16 @@ function InboxDetail({
                   <button
                     type="button"
                     className="btn-primary"
-                    disabled={busy || !posting.has_token}
+                    disabled={busy || !posting.has_token || draftDirty}
                     onClick={() => void post()}
                   >
                     Post to GitHub
                   </button>
                   <p className="feedback-hint">
                     {posting.has_token
-                      ? `Posts the saved draft to ${posting.repository}.`
+                      ? draftDirty
+                        ? "Save the draft to post your edits."
+                        : `Posts the saved draft to ${posting.repository}.`
                       : `Add a GitHub Token for ${posting.repository.split("/")[0]} in Settings, with Issues: write, to post.`}
                   </p>
                 </>
@@ -379,7 +386,15 @@ function InboxDetail({
 
 /** The draft of the future GitHub issue (#621), saved apart from the
  * original; locked once the Feedback is Posted. */
-function DraftEditor({ id, locked }: { id: number; locked: boolean }): React.JSX.Element {
+function DraftEditor({
+  id,
+  locked,
+  onDirtyChange,
+}: {
+  id: number;
+  locked: boolean;
+  onDirtyChange: (dirty: boolean) => void;
+}): React.JSX.Element {
   const [draft, setDraft] = useState<Load<FeedbackDraft>>({ kind: "loading" });
   const [fields, setFields] = useState<Pick<FeedbackDraft, "title" | "body" | "kind"> | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -388,6 +403,17 @@ function DraftEditor({ id, locked }: { id: number; locked: boolean }): React.JSX
   const [error, setError] = useState<string | null>(null);
   const [rewriting, setRewriting] = useState(false);
   const assistantAvailable = useAssistantAvailable();
+
+  // Posting sends the saved draft, so unsaved edits must be saved first.
+  const dirty =
+    draft.kind === "loaded" &&
+    fields !== null &&
+    (fields.title !== draft.value.title ||
+      fields.body !== draft.value.body ||
+      fields.kind !== draft.value.kind);
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
 
   useEffect(() => {
     let cancelled = false;

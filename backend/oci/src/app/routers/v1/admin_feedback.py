@@ -2,7 +2,9 @@
 
 Every Admin reads every User's Feedback, so these routes deliberately
 query across reporters (`models.Feedback` is not an owned resource). All
-of them sit behind `require_admin`. The draft (#621) is the only thing an Admin changes here.
+of them sit behind `require_admin`. An Admin changes only the triage state
+here: the draft (#621), its Rewrite with AI (#618), dismiss, reopen and Post to
+GitHub (#617); the reporter's original text is never edited.
 """
 
 from datetime import datetime
