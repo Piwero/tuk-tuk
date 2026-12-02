@@ -17,11 +17,13 @@ import {
   fetchMyFeedback,
   type InboxFeedback,
   type InboxFeedbackDetail,
-  resetFeedbackDraft,
-  saveFeedbackDraft,
   type MyFeedback,
   reopenFeedback,
+  resetFeedbackDraft,
+  rewriteFeedbackDraft,
+  saveFeedbackDraft,
 } from "../api";
+import { useAssistantAvailable } from "../useAssistantAvailable";
 import { LoadError, SkeletonRows } from "./TaskViewState";
 
 const KIND_LABELS: Record<FeedbackKind, string> = {
@@ -289,6 +291,7 @@ function InboxDetail({
               </ul>
             </>
           )}
+          <DraftEditor id={id} locked={detail.value.status === "posted"} />
           {detail.value.status === "new" && (
             <div className="feedback-actions">
               <label className="feedback-reason-field">
@@ -361,7 +364,6 @@ function InboxDetail({
               {error}
             </p>
           )}
-          <DraftEditor id={id} locked={detail.value.status === "posted"} />
         </>
       )}
     </section>
@@ -376,6 +378,9 @@ function DraftEditor({ id, locked }: { id: number; locked: boolean }): React.JSX
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [rewriting, setRewriting] = useState(false);
+  const assistantAvailable = useAssistantAvailable();
 
   useEffect(() => {
     let cancelled = false;
@@ -412,6 +417,28 @@ function DraftEditor({ id, locked }: { id: number; locked: boolean }): React.JSX
     setBusy(true);
     setMessage(null);
     saveFeedbackDraft(id, fields).then((value) => settle(value, "Draft saved"), fail);
+  }
+
+  function rewrite(): void {
+    setBusy(true);
+    setRewriting(true);
+    setMessage(null);
+    setError(null);
+    rewriteFeedbackDraft(id).then(
+      (value) => {
+        settle(value, "Draft rewritten");
+        setRewriting(false);
+      },
+      (failure: unknown) => {
+        setError(
+          failure instanceof ApiError && failure.message !== ""
+            ? failure.message
+            : "The Assistant could not rewrite this",
+        );
+        setRewriting(false);
+        setBusy(false);
+      },
+    );
   }
 
   function reset(): void {
@@ -481,7 +508,13 @@ function DraftEditor({ id, locked }: { id: number; locked: boolean }): React.JSX
               >
                 Reset to original
               </button>
+              {assistantAvailable === true && (
+                <button type="button" className="btn-secondary" disabled={busy} onClick={rewrite}>
+                  {rewriting ? "Rewriting…" : "Rewrite with AI"}
+                </button>
+              )}
               {message !== null && <span role="status">{message}</span>}
+              {error !== null && <span role="alert">{error}</span>}
             </div>
           )}
         </>

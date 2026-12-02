@@ -795,6 +795,8 @@ export interface FakeApiState {
    * Defaults to false, matching a fresh deployment with nothing
    * configured. Entirely independent of `assistAvailable`. */
   assistantAvailable: boolean;
+  /** Makes the Feedback "Rewrite with AI" endpoint answer a provider failure (#618). */
+  feedbackRewriteFails: boolean;
   /** The Assistant's provider config Settings reads/writes (ADR 0009). All
    * null/unset by default, matching a fresh deployment. */
   assistantBaseUrl: string | null;
@@ -1546,6 +1548,7 @@ export function installFakeApi({
   assistParseResult = null,
   assistParseFails = false,
   assistantAvailable = false,
+  feedbackRewriteFails = false,
   assistantBaseUrl = null,
   assistantModel = null,
   assistantApiKeySet = false,
@@ -1681,6 +1684,7 @@ export function installFakeApi({
   assistParseFails?: boolean;
   /** The Assistant availability probe's answer (ADR 0009, issue #185). */
   assistantAvailable?: boolean;
+  feedbackRewriteFails?: boolean;
   /** The saved Assistant config Settings reads on mount (ADR 0009). */
   assistantBaseUrl?: string | null;
   assistantModel?: string | null;
@@ -1805,6 +1809,7 @@ export function installFakeApi({
     assistParseResult,
     assistParseFails,
     assistantAvailable,
+    feedbackRewriteFails,
     assistantBaseUrl,
     assistantModel,
     assistantApiKeySet,
@@ -2948,6 +2953,44 @@ export function installFakeApi({
           delete item.draft;
           return json(draftOf());
         }
+      }
+      const rewriteMatch = /^\/api\/v1\/admin\/feedback\/(\d+)\/rewrite$/.exec(url.pathname);
+      if (method === "POST" && rewriteMatch !== null) {
+        const item = state.feedback.find((candidate) => candidate.id === Number(rewriteMatch[1]));
+        if (item === undefined) {
+          return json({ error: { code: "not_found", message: "Feedback not found" } }, 404);
+        }
+        if (item.status === "posted") {
+          return json(
+            { error: { code: "feedback_locked", message: "Posted Feedback is locked" } },
+            409,
+          );
+        }
+        // A provider call takes a moment: long enough to observe the busy state.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (!state.assistantAvailable) {
+          return json(
+            { error: { code: "assistant_not_configured", message: "No Assistant provider" } },
+            409,
+          );
+        }
+        if (state.feedbackRewriteFails) {
+          return json(
+            {
+              error: {
+                code: "assistant_failed",
+                message: "The Assistant could not rewrite this: the provider did not answer",
+              },
+            },
+            502,
+          );
+        }
+        item.draft = {
+          title: "Rewritten title",
+          body: "Rewritten body",
+          kind: item.draft?.kind ?? item.kind,
+        };
+        return json({ ...item.draft, edited: true });
       }
       const detailMatch = /^\/api\/v1\/admin\/feedback\/(\d+)(?:\/(dismiss|reopen|post))?$/.exec(
         url.pathname,

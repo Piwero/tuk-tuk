@@ -144,6 +144,7 @@ class Feedback(Base):
     draft_title: Mapped[str | None] = mapped_column(String(256), default=None)
     draft_body: Mapped[str | None] = mapped_column(Text, default=None)
     draft_kind: Mapped[str | None] = mapped_column(String(16), default=None)
+
     # Set when an Admin dismisses (and, later, posts) it; cleared on reopen.
     # The 90-day screenshot retention counts from here.
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
