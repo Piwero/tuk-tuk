@@ -123,6 +123,58 @@
     align-items: center;
     gap: var(--space-3);
   }
+
+  .feedback-reason {
+    margin: 0;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+  }
+  .feedback-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
+  .feedback-reason-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    align-self: stretch;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+  .feedback-reason-field textarea {
+    font: inherit;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--surface-card);
+    color: var(--text-primary);
+  }
+  .feedback-error {
+    margin: 0;
+    color: var(--text-danger);
+  }
+  .feedback-mine {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--surface-card);
+  }
+  .feedback-mine-item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .feedback-mine-item:last-child {
+    border-bottom: 0;
+  }
   @media (max-width: 720px) {
     .feedback-table thead {
       display: none;

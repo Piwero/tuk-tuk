@@ -371,22 +371,19 @@ export function App({
   // view change, so what was read on the way out is cleared on the way back.
   const [newFeedbackCount, setNewFeedbackCount] = useState(0);
   const isAdminUser = currentUser?.is_admin === true;
-  useEffect(() => {
+  const refreshNewFeedbackCount = useCallback((): void => {
     if (!isAdminUser) {
       setNewFeedbackCount(0);
       return;
     }
-    let cancelled = false;
     fetchNewFeedbackCount().then(
-      (count) => {
-        if (!cancelled) setNewFeedbackCount(count.new);
-      },
+      (count) => setNewFeedbackCount(count.new),
       () => {},
     );
-    return () => {
-      cancelled = true;
-    };
-  }, [isAdminUser, view]);
+  }, [isAdminUser]);
+  useEffect(() => {
+    refreshNewFeedbackCount();
+  }, [refreshNewFeedbackCount, view]);
   // The last Task-saved confirmation (#544), written into a live region that
   // is always mounted. `count` remounts the text so saving twice to the same
   // List is announced twice.
@@ -1808,6 +1805,7 @@ export function App({
                     onTabChange={showSettingsTab}
                     onUserChange={setCurrentUser}
                     newFeedbackCount={newFeedbackCount}
+                    onFeedbackChanged={refreshNewFeedbackCount}
                     googleOAuthError={googleOAuthError}
                     themePreference={themePreference}
                     onThemeChange={chooseTheme}

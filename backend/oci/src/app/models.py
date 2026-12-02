@@ -145,6 +145,11 @@ class Feedback(Base):
     draft_body: Mapped[str | None] = mapped_column(Text, default=None)
     draft_kind: Mapped[str | None] = mapped_column(String(16), default=None)
 
+    # Set when an Admin dismisses (and, later, posts) it; cleared on reopen.
+    # The 90-day screenshot retention counts from here.
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    dismissal_reason: Mapped[str | None] = mapped_column(Text, default=None)
+
 
 class FeedbackScreenshot(Base):
     """An image attached to a Feedback (ADR 0023, issue #615), kept as bytes
