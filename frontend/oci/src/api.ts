@@ -535,11 +535,12 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
   });
 }
 
-/** Whether Assist (ADR 0005) is available: Ollama is reachable and the
- * configured model is installed. Polled on load and on window refocus;
- * `available: false` — unset settings, an unreachable Ollama, or a missing
- * model all collapse to this same value — means no AI affordance renders
- * anywhere, and Quick-Add behaves exactly as it does today. */
+/** Whether Assist (ADR 0005, as amended) is available: switched on, and the
+ * Assistant's provider is configured and reachable. Polled on load and on
+ * window refocus; `available: false` — switched off, no Assistant
+ * provider, or an unreachable one all collapse to this same value — means
+ * no AI affordance renders anywhere, and Quick-Add behaves exactly as it
+ * does without Assist. */
 export interface AssistStatus {
   available: boolean;
 }
@@ -597,56 +598,25 @@ export function parseAssistCapture(
   });
 }
 
-/** The Ollama base URL and model name Settings configures Assist with
- * (ADR 0005). Neither is a credential, so — unlike GoogleStatus's client
- * secret — both round-trip in full; there's nothing to mask. */
+/** Assist's one setting (ADR 0005, as amended): whether it's switched on.
+ * It has no provider or model of its own — it uses the Assistant's. */
 export interface AssistConfig {
-  ollama_base_url: string | null;
-  model: string | null;
+  enabled: boolean;
 }
 
 export function fetchAssistConfig(): Promise<AssistConfig> {
   return request("/api/v1/assist/config");
 }
 
-/** Saves whichever fields are passed; an omitted field is left unchanged
- * server-side (the same partial-update convention as saveGoogleCredentials'
- * client secret). */
-export function saveAssistConfig(
-  fields: Partial<{ ollamaBaseUrl: string; model: string }>,
-): Promise<AssistConfig> {
-  const body: { ollama_base_url?: string; model?: string } = {};
-  if (fields.ollamaBaseUrl !== undefined) {
-    body.ollama_base_url = fields.ollamaBaseUrl;
-  }
-  if (fields.model !== undefined) {
-    body.model = fields.model;
-  }
-  return request("/api/v1/assist/config", { method: "PUT", body: JSON.stringify(body) });
-}
-
-/** Clears both settings, returning Assist to the same unconfigured,
- * invisible state as a fresh deployment. */
-export function removeAssistConfig(): Promise<void> {
-  return request("/api/v1/assist/config", { method: "DELETE" });
-}
-
-/** Every model Ollama reports installed at `ollamaBaseUrl` — the Settings
- * model dropdown's source. Queries that URL directly (not the saved
- * setting), so it works against a base URL just typed but not yet saved;
- * omit it to fall back to whatever's currently saved. Never rejects on an
- * unreachable Ollama — an empty list either way, so the caller doesn't
- * need a separate error path from "nothing installed". */
-export function fetchAssistModels(ollamaBaseUrl?: string): Promise<{ models: string[] }> {
-  const query = ollamaBaseUrl === undefined ? "" : `?base_url=${encodeURIComponent(ollamaBaseUrl)}`;
-  return request(`/api/v1/assist/models${query}`);
+export function saveAssistConfig(config: AssistConfig): Promise<AssistConfig> {
+  return request("/api/v1/assist/config", { method: "PUT", body: JSON.stringify(config) });
 }
 
 /** Whether the Assistant (ADR 0009) is available: the configured provider
  * is reachable and authenticated. Polled on load and on window refocus;
  * `available: false` — unset settings, an unreachable provider, or a bad
  * API key all collapse to this same value — means no Assistant affordance
- * renders anywhere. Entirely independent of AssistStatus above. */
+ * renders anywhere. Assist's own status (AssistStatus above) also depends on this provider. */
 export interface AssistantStatus {
   available: boolean;
 }

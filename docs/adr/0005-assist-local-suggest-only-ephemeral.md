@@ -5,7 +5,9 @@ Two clauses below are superseded by
 surface only: inference is configured per feature rather than always
 local, and open-ended chat and multi-step planning are no longer out of
 scope. Suggest-only and persists-nothing are unaffected — 0009 strengthens
-both. Assisted Capture, described below, is untouched and stays local.
+both. [0022](0022-assist-shares-the-assistants-provider.md) then moves
+Assisted Capture onto the Assistant's provider too, behind an off-by-default
+switch, so no Assist feature is local-only any more.
 
 AI features (the Assist family, v2) run against a local model via Ollama, proxied through the backend — no cloud inference, no API keys, no user data leaving the machine. Assist is suggest-only: every output is an ephemeral Suggestion rendered inline (ghost chips, proposed orderings) that the user confirms or discards; confirmed results are persisted through the existing REST endpoints, so there is no Suggestion entity, no lifecycle, and no schema change. When Ollama is unreachable or no model is installed, Assist surfaces simply do not render — the app never advertises AI it cannot deliver.
 

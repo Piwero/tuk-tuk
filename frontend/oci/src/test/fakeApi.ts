@@ -735,23 +735,13 @@ export interface FakeApiState {
   databaseStatus: DatabaseStatus;
   databaseTestConnectionResult: DatabaseTestConnectionResult;
   /** Mirrors the backend's Assist status probe (ADR 0005, issue #42):
-   * whether Ollama is reachable and the configured model is installed.
-   * Defaults to false, matching a fresh deployment with no Ollama
-   * settings configured. */
+   * whether Assist is switched on and the Assistant's provider is
+   * reachable. Defaults to false, matching a fresh deployment. */
   assistAvailable: boolean;
-  /** The Assist config Settings reads/writes (ADR 0005). Both null by
-   * default, matching a fresh deployment with nothing configured yet —
-   * independent of `assistAvailable`, which a test sets directly rather
-   * than deriving from these (mirrors the backend/fake split for Google:
-   * status and config are asked separately). */
-  assistOllamaBaseUrl: string | null;
-  assistModel: string | null;
-  /** What the Assist models endpoint answers with (ADR 0005) — the
-   * Settings dropdown's source. Answered regardless of the requested
-   * `base_url`, unlike the backend's real reachability check (exercised in
-   * the backend suite); a test wanting "no models" simply doesn't seed
-   * this. */
-  assistInstalledModels: string[];
+  /** Assist's on/off switch Settings reads/writes (ADR 0005, as amended).
+   * Off by default, like the backend. Independent of `assistAvailable`,
+   * which a test sets directly rather than deriving from this. */
+  assistEnabled: boolean;
   /** Assisted Capture's parse result (ADR 0005; issue #43). `null` (the
    * default) makes the fake echo back the plain-capture fallback the real
    * backend answers with when nothing was extracted — the text unchanged,
@@ -1518,9 +1508,7 @@ export function installFakeApi({
     message: null,
   },
   assistAvailable = false,
-  assistOllamaBaseUrl = null,
-  assistModel = null,
-  assistInstalledModels = [],
+  assistEnabled = false,
   assistParseResult = null,
   assistParseFails = false,
   assistantAvailable = false,
@@ -1650,11 +1638,8 @@ export function installFakeApi({
   databaseTestConnectionResult?: DatabaseTestConnectionResult;
   /** The Assist availability probe's answer (ADR 0005, issue #42). */
   assistAvailable?: boolean;
-  /** The saved Assist config Settings reads on mount (ADR 0005). */
-  assistOllamaBaseUrl?: string | null;
-  assistModel?: string | null;
-  /** What GET /api/v1/assist/models answers with (ADR 0005). */
-  assistInstalledModels?: string[];
+  /** Assist's saved on/off switch (ADR 0005, as amended). */
+  assistEnabled?: boolean;
   /** What POST /api/v1/assist/parse-capture answers with (issue #43); null
    * means "echo the plain-capture fallback" (see the field's own doc). */
   assistParseResult?: AssistCaptureDraft | null;
@@ -1781,9 +1766,7 @@ export function installFakeApi({
     databaseStatus: { ...databaseStatus },
     databaseTestConnectionResult: { ...databaseTestConnectionResult },
     assistAvailable,
-    assistOllamaBaseUrl,
-    assistModel,
-    assistInstalledModels: [...assistInstalledModels],
+    assistEnabled,
     assistParseResult,
     assistParseFails,
     assistantAvailable,
@@ -3004,40 +2987,14 @@ export function installFakeApi({
       if (!state.loggedIn) {
         return unauthorized();
       }
-      return json({
-        ollama_base_url: state.assistOllamaBaseUrl,
-        model: state.assistModel,
-      });
+      return json({ enabled: state.assistEnabled });
     }
     if (method === "PUT" && url.pathname === "/api/v1/assist/config") {
       if (!state.loggedIn) {
         return unauthorized();
       }
-      const input = body as { ollama_base_url?: string; model?: string };
-      if (input.ollama_base_url !== undefined) {
-        state.assistOllamaBaseUrl = input.ollama_base_url;
-      }
-      if (input.model !== undefined) {
-        state.assistModel = input.model;
-      }
-      return json({
-        ollama_base_url: state.assistOllamaBaseUrl,
-        model: state.assistModel,
-      });
-    }
-    if (method === "GET" && url.pathname === "/api/v1/assist/models") {
-      if (!state.loggedIn) {
-        return unauthorized();
-      }
-      return json({ models: state.assistInstalledModels });
-    }
-    if (method === "DELETE" && url.pathname === "/api/v1/assist/config") {
-      if (!state.loggedIn) {
-        return unauthorized();
-      }
-      state.assistOllamaBaseUrl = null;
-      state.assistModel = null;
-      return new Response(null, { status: 204 });
+      state.assistEnabled = (body as { enabled: boolean }).enabled;
+      return json({ enabled: state.assistEnabled });
     }
     if (method === "POST" && url.pathname === "/api/v1/assist/parse-capture") {
       if (!state.loggedIn) {

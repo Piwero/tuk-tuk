@@ -1,25 +1,29 @@
-"""Assist configuration and availability probe (ADR 0005; issue #42, and
-this Settings UI slice). The Ollama base URL and model name are DB-backed
-settings (ADR 0008's UI-managed pattern, mirroring google.py) — an operator
-sets them from Settings rather than editing `.env` and restarting. Neither
-value is a credential, so unlike the Google client secret, both are stored
-and returned in plain text.
+"""Assist's on/off switch, availability probe, and Assisted Capture's parse
+step (ADR 0005, as amended; issues #42, #43).
+
+Assist has no provider or model of its own: it calls the Assistant's
+(app.routers.v1.assistant), and the only thing it stores is whether the
+user has switched it on. The switch is independent of the Assistant
+section's visibility toggle, since hiding the Assistant page shouldn't stop
+Quick-Add from parsing.
 
 The status probe is the foundation every Assist feature rides on: the
 frontend polls it on load and on window refocus and renders no AI
-affordance anywhere until it reports available: true. Settings' "Test"
-button calls the same endpoint to confirm a saved configuration actually
-reaches Ollama and finds the model installed.
+affordance anywhere until it reports available: true, meaning switched on
+*and* the Assistant's provider is configured and reachable.
 """
 
 import re
 from collections.abc import Callable
 from datetime import date, datetime
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field, field_validator
+from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
-from app.assist import assist_available, list_installed_models, parse_capture_extraction
+from app.assist import parse_capture_extraction
+from app.assistant_provider import assistant_available
+from app.config import Settings
+from app.crypto import decrypt_credential
 from app.date_phrase import resolve_date_phrase
 from app.db import SessionDep
 from app.models import UserSettings
@@ -27,7 +31,7 @@ from app.name_phrase import resolve_name_phrase
 from app.priority_phrase import resolve_priority_phrase
 from app.recurrence_phrase import resolve_recurrence_phrase
 from app.reminder_phrase import resolve_reminder_phrase
-from app.schemas import Priority, reject_explicit_null
+from app.schemas import Priority
 from app.user_settings import CurrentUserSettings
 
 router = APIRouter(prefix="/api/v1/assist", tags=["assist"])
@@ -38,83 +42,46 @@ class AssistStatus(BaseModel):
 
 
 class AssistConfig(BaseModel):
-    ollama_base_url: str | None
-    model: str | None
+    enabled: bool
 
 
-class AssistModels(BaseModel):
-    models: list[str]
-
-
-# PATCH-style fields: absent means "leave unchanged" (reject_explicit_null),
-# same convention as GoogleCalendarUpdate. Unlike Google's client_secret,
-# neither field here is write-only — Settings can always show what's
-# currently saved, since neither value is sensitive.
-class AssistConfigUpdate(BaseModel):
-    ollama_base_url: str | None = Field(default=None, min_length=1, max_length=255)
-    model: str | None = Field(default=None, min_length=1, max_length=255)
-
-    _reject_nulls = field_validator("ollama_base_url", "model")(reject_explicit_null)
-
-
-def _config_from(user_settings: UserSettings) -> AssistConfig:
-    return AssistConfig(
-        ollama_base_url=user_settings.assist_ollama_base_url,
-        model=user_settings.assist_model,
-    )
+def _provider(settings: Settings, user_settings: UserSettings) -> tuple[str, str, str] | None:
+    """The Assistant's (base_url, model, api_key), or None when Assist is
+    switched off or the Assistant isn't fully configured. A key that no
+    longer decrypts counts as not configured, as it does for the Assistant."""
+    base_url = user_settings.assistant_base_url
+    model = user_settings.assistant_model
+    encrypted = user_settings.encrypted_assistant_api_key
+    if not user_settings.assist_enabled or not base_url or not model or encrypted is None:
+        return None
+    assert settings.app_master_key is not None  # app.main refuses to start without it
+    try:
+        api_key = decrypt_credential(encrypted, key=settings.app_master_key)
+    except ValueError:
+        return None
+    return base_url, model, api_key
 
 
 @router.get("/status")
-async def assist_status(user_settings: CurrentUserSettings) -> AssistStatus:
-    available = await assist_available(
-        user_settings.assist_ollama_base_url, user_settings.assist_model
-    )
-    return AssistStatus(available=available)
+async def assist_status(request: Request, user_settings: CurrentUserSettings) -> AssistStatus:
+    provider = _provider(request.app.state.settings, user_settings)
+    if provider is None:
+        return AssistStatus(available=False)
+    return AssistStatus(available=await assistant_available(*provider))
 
 
 @router.get("/config")
 async def read_assist_config(user_settings: CurrentUserSettings) -> AssistConfig:
-    return _config_from(user_settings)
-
-
-@router.get("/models")
-async def read_assist_models(
-    user_settings: CurrentUserSettings, base_url: str | None = Query(default=None)
-) -> AssistModels:
-    """Powers Settings' model dropdown: every model Ollama reports
-    installed at `base_url`, so an operator picks from what's actually
-    there instead of typing a name from memory. `base_url` is a query
-    param, not the saved setting, so the dropdown can query a URL the
-    operator just typed but hasn't saved yet; omitting it falls back to
-    whatever's currently saved (e.g. a page refresh with fields already
-    filled in). Never errors — an unreachable or blank base URL just
-    answers an empty list, same posture as `/status`.
-    """
-    if base_url is None:
-        base_url = user_settings.assist_ollama_base_url
-    return AssistModels(models=await list_installed_models(base_url))
+    return AssistConfig(enabled=user_settings.assist_enabled)
 
 
 @router.put("/config")
 async def update_assist_config(
-    payload: AssistConfigUpdate, session: SessionDep, user_settings: CurrentUserSettings
+    payload: AssistConfig, session: SessionDep, user_settings: CurrentUserSettings
 ) -> AssistConfig:
-    if payload.ollama_base_url is not None:
-        user_settings.assist_ollama_base_url = payload.ollama_base_url
-    if payload.model is not None:
-        user_settings.assist_model = payload.model
+    user_settings.assist_enabled = payload.enabled
     await session.commit()
-    return _config_from(user_settings)
-
-
-@router.delete("/config", status_code=204)
-async def remove_assist_config(session: SessionDep, user_settings: CurrentUserSettings) -> None:
-    """Clears both settings, returning Assist to the same unconfigured,
-    invisible state as a fresh deployment (mirrors Google's credential
-    removal)."""
-    user_settings.assist_ollama_base_url = None
-    user_settings.assist_model = None
-    await session.commit()
+    return AssistConfig(enabled=user_settings.assist_enabled)
 
 
 class ParseCaptureRequest(BaseModel):
@@ -182,22 +149,20 @@ def _resolve_and_strip(
 
 @router.post("/parse-capture")
 async def parse_capture(
-    payload: ParseCaptureRequest, session: SessionDep, user_settings: CurrentUserSettings
+    payload: ParseCaptureRequest, request: Request, user_settings: CurrentUserSettings
 ) -> ParseCaptureDraft:
     """Assisted Capture's parse step (ADR 0005; issues #43, #44, #45): one
     stateless extraction plus deterministic date, recurrence, reminder,
     list, tag, and priority resolution, for Quick-Add's single confirmation
-    beat. Assist only ever
-    adds value, never subtracts it — an unconfigured or unreachable Ollama,
-    a parse failure, an empty extraction, an empty residual title, or an
+    beat. Assist only ever adds value, never subtracts it — Assist switched
+    off, an unconfigured or unreachable Assistant provider, a parse
+    failure, an empty extraction, an empty residual title, or an
     unresolvable phrase all degrade towards the text exactly as typed, with
     no error. Recurrence and reminder phrases are only ever resolved
     against a Task that also has a resolved date (a dateless Task can't
     recur or hold reminders); an unresolvable phrase of either kind simply
     leaves its words in the title rather than blocking the draft.
     """
-    base_url = user_settings.assist_ollama_base_url
-    model = user_settings.assist_model
     plain_capture = ParseCaptureDraft(
         title=payload.text,
         due_date=None,
@@ -209,10 +174,11 @@ async def parse_capture(
         tag_names=[],
         priority=None,
     )
-    if not base_url or not model:
+    provider = _provider(request.app.state.settings, user_settings)
+    if provider is None:
         return plain_capture
 
-    extraction = await parse_capture_extraction(base_url, model, payload.text)
+    extraction = await parse_capture_extraction(*provider, payload.text)
     if extraction is None:
         return plain_capture
 

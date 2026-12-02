@@ -505,7 +505,7 @@ SETTINGS_WITH_EVERY_FIELD = (
 )
 
 USER_SETTINGS_FIELDS = (
-    "google_client_id, encrypted_google_client_secret, assist_ollama_base_url, assist_model, "
+    "google_client_id, encrypted_google_client_secret, "
     "assistant_base_url, assistant_model, encrypted_assistant_api_key, "
     "assistant_planning_preferences, voice_livekit_url, voice_livekit_api_key, "
     "encrypted_voice_livekit_api_secret, standup_enabled, calendar_enabled, goals_enabled, "
@@ -538,8 +538,6 @@ class TestUserSettingsMigration:
                 1,
                 "a-client-id",
                 "secret-cipher",
-                "http://ollama:11434",
-                "qwen3:14b",
                 "https://api.example.com",
                 "a-model",
                 "key-cipher",
@@ -610,6 +608,30 @@ class TestUserSettingsMigration:
 
         with pytest.raises(psycopg.errors.UniqueViolation):
             run_sql(empty_database_url, "INSERT INTO user_settings (user_id) VALUES (1)")
+
+
+class TestAssistSharesTheAssistantsProviderMigration:
+    """Assist stops having a provider of its own (ADR 0005, as amended):
+    its Ollama URL and model are dropped, and a switch takes their place
+    that starts off for everyone — even someone who had Ollama set up,
+    since Quick-Add text would now go to the Assistant's provider instead."""
+
+    def test_an_install_that_had_ollama_set_up_upgrades_with_assist_off(
+        self, empty_database_url: str
+    ) -> None:
+        upgrade_an_install_with_every_setting(empty_database_url)
+
+        assert run_sql(empty_database_url, "SELECT assist_enabled FROM user_settings") == [(False,)]
+        assert not {"assist_ollama_base_url", "assist_model"} & columns_of(
+            empty_database_url, "user_settings"
+        )
+
+    def test_a_new_settings_row_starts_with_assist_off(self, empty_database_url: str) -> None:
+        run_migrations(empty_database_url)
+        run_sql(empty_database_url, "INSERT INTO users (username, email) VALUES ('ana', 'a@x.io')")
+        run_sql(empty_database_url, "INSERT INTO user_settings (user_id) VALUES (1)")
+
+        assert run_sql(empty_database_url, "SELECT assist_enabled FROM user_settings") == [(False,)]
 
 
 class TestPasswordChangedMigration:

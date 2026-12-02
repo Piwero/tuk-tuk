@@ -9,11 +9,12 @@
 import { type AssistCaptureDraft, parseAssistCapture, type Tag, type TaskList } from "./api";
 import { browserTimeZone, type DateDraft, emptyDraft, localDayOf, localTimeOf } from "./dates";
 
-/** A client-enforced backstop on top of the backend's own parse timeout
- * (issue #43): Assist only ever adds value, never subtracts it, so a slow
- * or hung parse must never hold a Quick-Add submit beyond a couple of
- * seconds — it degrades to a plain save instead. */
-export const PARSE_TIMEOUT_MS = 5000;
+/** A client-enforced backstop on top of the backend's own 6-second parse
+ * timeout (issue #43): Assist only ever adds value, never subtracts it, so a
+ * slow or hung parse must never hold a Quick-Add submit for long — it
+ * degrades to a plain save instead. A little above the backend's budget, so
+ * the backend's own fallback normally answers first. */
+export const PARSE_TIMEOUT_MS = 8000;
 
 /** One Assisted Capture parse of `text` (the residual title, explicit
  * `#`/`~`/`!` tokens already stripped), with the client-enforced timeout

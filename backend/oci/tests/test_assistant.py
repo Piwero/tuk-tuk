@@ -269,36 +269,3 @@ class TestAssistantConfig:
             "api_key_set": False,
             "planning_preferences": None,
         }
-
-
-class TestAssistantIndependenceFromAssist:
-    def test_the_assistant_never_reads_or_writes_assists_settings(
-        self, database_url: str, fake_clock: FakeClock
-    ) -> None:
-        with make_client(database_url, fake_clock) as client:
-            client.put(
-                "/api/v1/assist/config",
-                json={"ollama_base_url": "http://localhost:11434", "model": "qwen3:14b"},
-            )
-
-            assistant_config = client.get("/api/v1/assistant/config")
-            client.put(
-                "/api/v1/assistant/config",
-                json={
-                    "base_url": "https://api.openai.com/v1",
-                    "model": "gpt-4o-mini",
-                    "api_key": "sk-secret",
-                },
-            )
-            assist_config = client.get("/api/v1/assist/config")
-
-        assert assistant_config.json() == {
-            "base_url": None,
-            "model": None,
-            "api_key_set": False,
-            "planning_preferences": None,
-        }
-        assert assist_config.json() == {
-            "ollama_base_url": "http://localhost:11434",
-            "model": "qwen3:14b",
-        }

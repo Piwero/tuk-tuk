@@ -1,26 +1,26 @@
-"""Assist availability (ADR 0005; issue #42), model discovery (issue #42's
-Settings UI follow-up), and Assisted Capture's parse step (issue #43). All
-three ever read from Ollama and never raise — any failure (unset/blank base
-URL, connection refused, timeout, a malformed response) simply degrades to
-"unavailable", "no models", or "nothing extracted", so a caller never has
-to distinguish "Ollama is down" from "Ollama was never configured".
+"""Assisted Capture's parse step (ADR 0005, as amended; issue #43).
 
-English and Spanish are equally first-class extraction inputs (ADR 0005,
-issue #46): `_EXTRACTION_SYSTEM_PROMPT` asks for phrases verbatim in
-whichever language the text itself uses, and the deterministic resolvers it
-feeds (app.date_phrase, app.recurrence_phrase, app.reminder_phrase,
+Assist has no provider of its own: it sends one structured
+`/chat/completions` request to the Assistant's configured provider and model
+(ADR 0009), through the Assistant's own `_post_completion`. That request
+never raises. Any failure (unreachable provider, non-200, timeout, a
+malformed or wrongly shaped response) degrades to "nothing extracted", so
+the caller always has plain capture to fall back to.
+
+English and Spanish are equally first-class extraction inputs (issue #46):
+`_EXTRACTION_SYSTEM_PROMPT` asks for phrases verbatim in whichever language
+the text itself uses, and the deterministic resolvers it feeds
+(app.date_phrase, app.recurrence_phrase, app.reminder_phrase,
 app.priority_phrase) each recognize the Spanish equivalents of every English
-phrase shape they understand. This is why ADR 0005 constrains the
-configured model to multilingual-strong ~14B-class options (e.g.
-`qwen3:14b`) rather than an English-only model of similar size — a model
-that only extracts well in English would silently degrade ES parses back to
-plain capture.
+phrase shape they understand.
 """
 
 import json
 from typing import TypedDict
 
 import httpx
+
+from app.assistant_chat import _post_completion
 
 
 class CaptureExtraction(TypedDict):
@@ -36,18 +36,13 @@ class CaptureExtraction(TypedDict):
     priority_phrase: str | None
 
 
-# Short enough that a hung Ollama doesn't stall the availability check the
-# frontend polls on every load and window refocus.
-_TIMEOUT_SECONDS = 2.0
+# A parse blocks one Quick-Add submission, so it gets only a few seconds,
+# per ADR 0005's "Assist only ever adds value, never subtracts it": a
+# client-enforced timeout on the frontend backs this up independently.
+_PARSE_TIMEOUT_SECONDS = 6.0
 
-# A parse blocks one Quick-Add submission, so it can wait longer than the
-# availability probe — but still only a few seconds, per ADR 0005's "Assist
-# only ever adds value, never subtracts it": a client-enforced timeout on
-# the frontend backs this up independently.
-_PARSE_TIMEOUT_SECONDS = 4.0
-
-# Ollama's structured-output mode (ADR 0005: the model extracts intent only,
-# never computes a date itself). A null date_phrase means the text has no
+# A strict structured-output schema (ADR 0005: the model extracts intent
+# only, never computes a date itself). A null date_phrase means the text has no
 # date/time in it at all — distinct from an unparseable phrase, which
 # app.date_phrase.resolve_date_phrase discovers on the code side.
 _EXTRACTION_SCHEMA = {
@@ -70,6 +65,7 @@ _EXTRACTION_SCHEMA = {
         "tag_phrases",
         "priority_phrase",
     ],
+    "additionalProperties": False,
 }
 
 _EXTRACTION_SYSTEM_PROMPT = (
@@ -100,55 +96,14 @@ _EXTRACTION_SYSTEM_PROMPT = (
 )
 
 
-async def _installed_model_names(base_url: str) -> list[str] | None:
-    """The `name` of every model Ollama reports installed at `base_url`, or
-    None if it couldn't be determined (unreachable, non-200, or a response
-    shaped unlike Ollama's `/api/tags`)."""
-    try:
-        async with httpx.AsyncClient(base_url=base_url, timeout=_TIMEOUT_SECONDS) as client:
-            response = await client.get("/api/tags")
-    except httpx.HTTPError:
-        return None
-    if response.status_code != 200:
-        return None
-    try:
-        payload = response.json()
-    except ValueError:
-        return None
-    installed = payload.get("models", [])
-    if not isinstance(installed, list):
-        return None
-    names = [entry.get("name") for entry in installed if isinstance(entry, dict)]
-    return [name for name in names if isinstance(name, str)]
-
-
-async def assist_available(base_url: str | None, model: str | None) -> bool:
-    if not base_url or not model:
-        return False
-    names = await _installed_model_names(base_url)
-    return names is not None and model in names
-
-
-async def list_installed_models(base_url: str | None) -> list[str]:
-    """The Settings UI's model dropdown (issue #42 follow-up): every model
-    name Ollama reports installed, sorted for a stable dropdown order.
-    Empty whenever `base_url` is blank or Ollama can't be reached — the
-    frontend falls back to a free-text field rather than showing an error.
-    """
-    if not base_url:
-        return []
-    names = await _installed_model_names(base_url)
-    return sorted(names) if names is not None else []
-
-
 async def parse_capture_extraction(
-    base_url: str, model: str, text: str
+    base_url: str, model: str, api_key: str, text: str
 ) -> CaptureExtraction | None:
-    """Assisted Capture's one-shot extraction (issue #43): asks Ollama's
-    `/api/generate` for a strict `{title, date_phrase}` JSON object via
-    structured-output mode. Returns None on any failure — unreachable,
-    non-200, malformed JSON, or a response shaped unlike the schema asked
-    for — so the caller always has a plain-capture fallback to degrade to.
+    """Assisted Capture's one-shot extraction (issue #43): asks the
+    Assistant's provider for a strict JSON object of verbatim phrases.
+    Returns None on any failure (unreachable, non-200, malformed JSON, or a
+    response shaped unlike the schema asked for) so the caller always has a
+    plain-capture fallback to degrade to.
 
     Deliberately takes no local date or timezone: the model is only ever
     asked to lift the date/time phrase out of the text verbatim, never to
@@ -159,22 +114,27 @@ async def parse_capture_extraction(
     """
     payload = {
         "model": model,
-        "prompt": text,
-        "system": _EXTRACTION_SYSTEM_PROMPT,
-        "format": _EXTRACTION_SCHEMA,
-        "stream": False,
+        "messages": [
+            {"role": "system", "content": _EXTRACTION_SYSTEM_PROMPT},
+            {"role": "user", "content": text},
+        ],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "capture_extraction",
+                "schema": _EXTRACTION_SCHEMA,
+                "strict": True,
+            },
+        },
     }
-    try:
-        async with httpx.AsyncClient(base_url=base_url, timeout=_PARSE_TIMEOUT_SECONDS) as client:
-            response = await client.post("/api/generate", json=payload)
-    except httpx.HTTPError:
-        return None
-    if response.status_code != 200:
+    async with httpx.AsyncClient(base_url=base_url, timeout=_PARSE_TIMEOUT_SECONDS) as client:
+        message = await _post_completion(client, api_key, payload, _PARSE_TIMEOUT_SECONDS)
+    content = message.get("content") if message else None
+    if not isinstance(content, str):
         return None
     try:
-        body = response.json()
-        extracted = json.loads(body["response"])
-    except (ValueError, KeyError, TypeError):
+        extracted = json.loads(content)
+    except ValueError:
         return None
     if not isinstance(extracted, dict):
         return None

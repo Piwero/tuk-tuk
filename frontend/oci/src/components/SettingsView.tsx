@@ -14,8 +14,6 @@ import {
   fetchDatabaseStatus,
   testDatabaseConnection,
   fetchAssistConfig,
-  fetchAssistModels,
-  fetchAssistStatus,
   fetchAssistantConfig,
   fetchAssistantStatus,
   fetchCurrentUser,
@@ -28,7 +26,6 @@ import {
   fetchStandupSettings,
   fetchVoiceConfig,
   fetchSectionSettings,
-  removeAssistConfig,
   removeAssistantConfig,
   removeGoogleIntegration,
   removeVoiceConfig,
@@ -382,238 +379,47 @@ function GoogleCredentialsForm({ status, onSaved }: GoogleCredentialsFormProps):
   );
 }
 
-interface AssistConfigFormProps {
+interface AssistToggleProps {
   config: AssistConfig;
+  /** The Assistant's saved model, or null while the Assistant has no
+   * provider — Assist has none of its own to fall back on. */
+  assistantModel: string | null;
   onSaved: (config: AssistConfig) => void;
 }
 
-/** The Assist configuration form (ADR 0005): the Ollama base URL and model
- * name, both plain text — neither is a credential, so unlike the Google
- * client secret there's nothing to mask or keep write-only.
- *
- * "Test connection" re-runs the same availability check Quick-Add polls —
- * but only against what's actually saved, since that's what every other
- * part of the app (Quick-Add's own probe) will see too. Disabled whenever
- * the fields have unsaved edits, so it can never quietly report on stale
- * config the operator thinks they just tested.
- *
- * "Remove" clears both settings server-side (mirrors GoogleCredentialsForm's
- * "Remove Google integration") — the only way to turn Assist back off once
- * something is saved, since the backend rejects blank fields as a save (a
- * config value, once set, doesn't degrade to "unset" by typing nothing).
- *
- * The Model field is a dropdown of whatever Ollama reports installed at the
- * typed base URL, fetched on mount (against the saved URL) and on demand via
- * "Refresh models" (against whatever's currently typed, saved or not) — an
- * operator picks a real model instead of typing a name from memory. Falls
- * back to a free-text field whenever nothing's been fetched yet (no base URL
- * saved, or the list came back empty), so a blank Ollama never blocks typing
- * a model name ahead of getting it running. */
-function AssistConfigForm({ config, onSaved }: AssistConfigFormProps): React.JSX.Element {
-  const [ollamaBaseUrl, setOllamaBaseUrl] = useState(config.ollama_base_url ?? "");
-  const [model, setModel] = useState(config.model ?? "");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [testPending, setTestPending] = useState(false);
-  // null until a test has actually run — distinct from a false result, so
-  // the form doesn't claim "unavailable" before anyone asked.
-  const [testResult, setTestResult] = useState<boolean | null>(null);
-  const [models, setModels] = useState<string[]>([]);
-  const [modelsPending, setModelsPending] = useState(false);
-  // Tags each fetch so a response can tell whether it's still the most
-  // recent request before applying itself — covers both the mount effect
-  // re-firing on a changed base URL and a Refresh click racing either of
-  // those, with one guard instead of a separate `cancelled` flag per call
-  // site.
-  const modelsRequestId = useRef(0);
+/** Assist's on/off switch (ADR 0005, as amended). Assist has no provider or
+ * model of its own, so this is its whole configuration. It can't be switched
+ * on before the Assistant has a provider, but it can always be switched off.
+ * Optimistic, like Gentle return: the box flips at once and settles on what
+ * the server saved. */
+function AssistToggle({ config, assistantModel, onSaved }: AssistToggleProps): React.JSX.Element {
+  const ready = assistantModel !== null;
 
-  const isDirty =
-    ollamaBaseUrl !== (config.ollama_base_url ?? "") || model !== (config.model ?? "");
-
-  // Re-syncs the form with the saved state after a save from outside (the
-  // parent owns the source of truth) — mirrors GoogleCredentialsForm.
-  useEffect(() => {
-    setOllamaBaseUrl(config.ollama_base_url ?? "");
-    setModel(config.model ?? "");
-  }, [config.ollama_base_url, config.model]);
-
-  function loadModels(url: string): void {
-    const requestId = ++modelsRequestId.current;
-    setModelsPending(true);
-    fetchAssistModels(url)
-      .then((result) => {
-        if (modelsRequestId.current === requestId) {
-          setModels(result.models);
-        }
-      })
-      .catch(() => {
-        if (modelsRequestId.current === requestId) {
-          setModels([]);
-        }
-      })
-      .finally(() => {
-        if (modelsRequestId.current === requestId) {
-          setModelsPending(false);
-        }
-      });
-  }
-
-  // Populates the dropdown against the saved URL on mount, and again
-  // whenever a save changes it — never against unsaved typing, which is
-  // what the explicit "Refresh models" button below is for instead.
-  useEffect(() => {
-    if (!config.ollama_base_url) {
-      modelsRequestId.current += 1; // invalidates any fetch already in flight
-      setModels([]);
-      return;
-    }
-    loadModels(config.ollama_base_url);
-  }, [config.ollama_base_url]);
-
-  function handleRefreshModels(): void {
-    if (modelsPending || !ollamaBaseUrl) {
-      return;
-    }
-    loadModels(ollamaBaseUrl);
-  }
-
-  function handleSubmit(event: React.FormEvent): void {
-    event.preventDefault();
-    if (pending) {
-      return;
-    }
-    setPending(true);
-    setError(null);
-    setTestResult(null);
-    saveAssistConfig({ ollamaBaseUrl, model })
-      .then((saved) => {
-        setPending(false);
-        onSaved(saved);
-      })
-      .catch((err: unknown) => {
-        setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
-        setPending(false);
-      });
-  }
-
-  async function handleRemove(): Promise<void> {
-    await removeAssistConfig();
-    setOllamaBaseUrl("");
-    setModel("");
-    setTestResult(null);
-    onSaved({ ollama_base_url: null, model: null });
-  }
-
-  function handleTest(): void {
-    if (testPending || isDirty) {
-      return;
-    }
-    setTestPending(true);
-    setTestResult(null);
-    fetchAssistStatus()
-      .then((status) => {
-        setTestResult(status.available);
-        setTestPending(false);
-      })
-      .catch(() => {
-        setTestResult(false);
-        setTestPending(false);
-      });
+  function toggle(): void {
+    const next = !config.enabled;
+    onSaved({ enabled: next });
+    void saveAssistConfig({ enabled: next })
+      .then(onSaved)
+      .catch(() => onSaved({ enabled: !next }));
   }
 
   return (
-    <form className="assist-config-form settings-form" onSubmit={handleSubmit}>
-      <div className="settings-field">
-        <label htmlFor="settings-assist-ollama-base-url">Ollama base URL</label>
+    <div className="settings-field">
+      <label>
         <input
-          id="settings-assist-ollama-base-url"
-          name="assist-ollama-base-url"
-          type="text"
-          placeholder="http://localhost:11434"
-          value={ollamaBaseUrl}
-          disabled={pending}
-          onChange={(event) => setOllamaBaseUrl(event.target.value)}
+          type="checkbox"
+          checked={config.enabled}
+          disabled={!ready && !config.enabled}
+          onChange={toggle}
         />
-      </div>
-      <div className="settings-field">
-        <label htmlFor="settings-assist-model">Model</label>
-        <div className="settings-field-with-action">
-          {models.length > 0 ? (
-            <select
-              id="settings-assist-model"
-              name="assist-model"
-              value={model}
-              disabled={pending}
-              onChange={(event) => setModel(event.target.value)}
-            >
-              <option value="">Select a model…</option>
-              {/* The saved/typed model might not (or no longer) be among
-               * what's installed — kept as its own option rather than
-               * silently dropped, so switching to the dropdown never loses
-               * what was already configured. */}
-              {(model && !models.includes(model) ? [model, ...models] : models).map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              id="settings-assist-model"
-              name="assist-model"
-              type="text"
-              placeholder="qwen3:14b"
-              value={model}
-              disabled={pending}
-              onChange={(event) => setModel(event.target.value)}
-            />
-          )}
-          <button
-            className="btn-secondary"
-            type="button"
-            onClick={handleRefreshModels}
-            disabled={modelsPending || !ollamaBaseUrl}
-          >
-            {modelsPending ? "Refreshing…" : "Refresh models"}
-          </button>
-        </div>
-      </div>
-      {error !== null && <p role="alert">{error}</p>}
-      <div className="settings-form-actions">
-        <button type="submit" className="settings-primary-action" disabled={pending}>
-          {pending ? "Saving…" : "Save Assist settings"}
-        </button>
-        <button
-          className="btn-secondary"
-          type="button"
-          onClick={handleTest}
-          disabled={testPending || isDirty}
-          title={isDirty ? "Save your changes before testing" : undefined}
-        >
-          {testPending ? "Testing…" : "Test connection"}
-        </button>
-        {(config.ollama_base_url !== null || config.model !== null) && (
-          <button
-            className="btn-secondary"
-            type="button"
-            onClick={() => void handleRemove()}
-            disabled={pending}
-          >
-            Remove
-          </button>
-        )}
-      </div>
-      {isDirty && testResult === null && (
-        <p className="settings-hint">Save your changes before testing the connection.</p>
-      )}
-      {testResult !== null && (
-        <p role="status" className={testResult ? "settings-hint" : undefined}>
-          {testResult
-            ? "Assist is available — Ollama is reachable and the model is installed."
-            : "Assist is unavailable — check that Ollama is running and the model is installed."}
-        </p>
-      )}
-    </form>
+        Enable Assist
+      </label>
+      <p className="settings-hint">
+        {ready
+          ? `Uses the Assistant's provider and model (${assistantModel}).`
+          : "Set up the Assistant below first — Assist uses its provider and model."}
+      </p>
+    </div>
   );
 }
 
@@ -623,7 +429,7 @@ interface AssistantConfigFormProps {
 }
 
 /** The Assistant's provider configuration form (ADR 0009; issue #185):
- * base URL and model, plain text like AssistConfigForm's — plus a
+ * base URL and model, plain text — plus a
  * write-only API key (mirrors GoogleCredentialsForm's client secret: a
  * masked placeholder once one is saved, with an explicit choice to
  * overwrite it) and a free-text planning-preferences textarea.
@@ -1407,8 +1213,13 @@ function MyAccountPanel({
     setAccounts(await fetchGoogleAccounts());
   }
 
-  const assistConfigured =
-    assistConfig !== null && (assistConfig.ollama_base_url !== null || assistConfig.model !== null);
+  const assistOn = assistConfig?.enabled === true;
+  // Assist uses the Assistant's provider, so it can only be switched on once
+  // that provider is fully set up.
+  const assistantReadyModel =
+    assistantConfig !== null && assistantConfig.base_url !== null && assistantConfig.api_key_set
+      ? assistantConfig.model
+      : null;
   const assistantConfigured =
     assistantConfig !== null &&
     (assistantConfig.base_url !== null ||
@@ -1442,7 +1253,7 @@ function MyAccountPanel({
           {assistConfig !== null && (
             <span
               className="settings-toc-dot"
-              data-state={assistConfigured ? "on" : "off"}
+              data-state={assistOn ? "on" : "off"}
               aria-hidden="true"
             />
           )}
@@ -1634,15 +1445,23 @@ function MyAccountPanel({
             <section aria-label="Assist" id="settings-assist" className="settings-section">
               <div className="settings-section-head">
                 <h2>Assist</h2>
-                <span className="settings-status" data-state={assistConfigured ? "on" : "off"}>
-                  {assistConfigured ? "Connected" : "Not set up"}
+                <span className="settings-status" data-state={assistOn ? "on" : "off"}>
+                  {assistOn ? "On" : "Off"}
                 </span>
               </div>
               <p className="settings-lead">
-                Local — runs entirely on your own machine via Ollama. No data leaves this device.
-                Unconfigured (or removed) means Assist stays off everywhere.
+                Smart Quick-Add. Type a task the way you&apos;d say it — &ldquo;dentist next Friday
+                3pm every 6 months, high priority&rdquo; — and Assist proposes the date, repeat,
+                reminder, List, Tags and priority for you to confirm or discard before anything is
+                saved. Works in English and Spanish. Only the text you type is sent to the
+                Assistant&apos;s provider; matching it to your Lists and Tags happens here, and
+                Assist never changes a Task on its own.
               </p>
-              <AssistConfigForm config={assistConfig} onSaved={setAssistConfig} />
+              <AssistToggle
+                config={assistConfig}
+                assistantModel={assistantReadyModel}
+                onSaved={setAssistConfig}
+              />
             </section>
           )}
           {assistantConfig !== null && (
@@ -1657,7 +1476,8 @@ function MyAccountPanel({
                 Cloud — every turn sends the current week&apos;s tasks, today&apos;s Events, your
                 List and Tag names, habits, and your planning preferences to the configured
                 provider. Task descriptions and Check Item text are never sent. Unconfigured (or
-                removed) means the Assistant stays off everywhere.
+                removed) means the Assistant stays off everywhere. Assist uses this provider and
+                model too.
               </p>
               <AssistantConfigForm config={assistantConfig} onSaved={setAssistantConfig} />
             </section>
