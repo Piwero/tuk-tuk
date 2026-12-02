@@ -32,6 +32,8 @@ services:
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       # Every address you open the app at; Google Calendar sign-in only returns to these.
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:8080"]}
+      # Where an Admin posts Users' Feedback as GitHub issues (owner/name); unset hides Post.
+      FEEDBACK_GITHUB_REPO: ${FEEDBACK_GITHUB_REPO:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -8,6 +8,10 @@ Accepted. Spec: issue #576; first ticket #578. Conforms to
 [0008](0008-ui-managed-settings.md) and
 [0018](0018-multi-user-row-level-isolation.md).
 
+Amended by [0023](0023-feedback-is-triaged-in-app-and-posted-to-github-by-an-admin.md)
+(issue #613): tuk-tuk gains one write path, creating an issue in the
+configured repository when an Admin posts Feedback.
+
 ## Context
 
 The GitHub view lists a User's open Pull Requests and open GitHub Issues

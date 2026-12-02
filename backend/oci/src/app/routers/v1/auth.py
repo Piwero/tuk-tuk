@@ -174,6 +174,8 @@ class MeResponse(BaseModel):
     # the Google account they sign in with, if any.
     has_password: bool
     google_email: str | None
+    # Effective: Admins always can (ADR 0023).
+    can_send_feedback: bool
 
 
 class ProfileUpdate(BaseModel):
@@ -194,6 +196,7 @@ def _me(user: User) -> MeResponse:
         password_changed_at=user.password_changed_at,
         has_password=user.has_password,
         google_email=user.google_email,
+        can_send_feedback=user.may_send_feedback,
     )
 
 

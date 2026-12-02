@@ -291,6 +291,10 @@ READS: dict[str, Read] = {
         get(lambda a, me: f"/api/v1/events?range_start={a.today}&range_end={a.today}")
     ),
     "api tokens": Read(get(lambda a, me: TOKENS)),
+    "my feedback": Read(
+        get(lambda a, me: "/api/v1/feedback"),
+        rows=lambda body, a: [r for r in body["items"] if MARKER in r["description"]],
+    ),
 }
 
 ASSISTANT_READ = Read(
@@ -779,6 +783,20 @@ def connect_google(
     return account["id"], calendar["id"]
 
 
+def feedback_submission(description: str) -> dict[str, Any]:
+    return {
+        "kind": "bug",
+        "description": description,
+        "context": {
+            "app_version": "3.8.7",
+            "route": "/",
+            "user_agent": "test",
+            "viewport": {"width": 1, "height": 1},
+            "client_time": "2026-05-01T09:30:00Z",
+        },
+    }
+
+
 def build_alice(
     alice: Actor,
     calendar_source: FakeCalendarSource,
@@ -929,6 +947,7 @@ def build_alice(
         f"/api/v1/stand-up/entries/{today}/bullets",
         {"section": "today", "text": "alice bullet"},
     )
+    alice.ok("POST", "/api/v1/feedback", feedback_submission("alice feedback"))
     return AliceWorld(
         today=today,
         inbox=inbox,
@@ -974,6 +993,7 @@ def build_bea(bea: Actor, assistant: StubChatProvider, today: date) -> World:
         f"/api/v1/stand-up/entries/{today}/bullets",
         {"section": "today", "text": "bea bullet"},
     )
+    bea.ok("POST", "/api/v1/feedback", feedback_submission("bea feedback"))
     return World(
         today=today,
         inbox=inbox,
@@ -1016,6 +1036,9 @@ def pair(
     with TestClient(app, follow_redirects=False) as client:
         create_user_row(app, "alice", "alice@example.com")
         create_user_row(app, "bea", "bea@example.com")
+        # Feedback is Admin-granted; both may send, so Bea's empty answer is
+        # down to whose rows they are, not to a missing permission.
+        run_sql(database_url, "UPDATE users SET can_send_feedback = true")
         alices_token = create_api_token(client, "alice", "alice token")["id"]
         alice = Actor(client, sign_in(client, "alice"))
         bea = Actor(client, sign_in(client, "bea"))
@@ -1116,6 +1139,31 @@ def test_one_user_cannot_reach_another_users_rows(pair: Pair, probe: Probe) -> N
             assert probe.rows(response.json(), pair.a) != []
         else:
             assert MARKER in seen(response, probe, pair.assistant)
+
+
+def test_one_user_cannot_fetch_another_users_feedback_screenshot(pair: Pair) -> None:
+    """Screenshots are binary, so the JSON probes cannot send or judge them
+    (ADR 0023): Alice attaches one, and Bea gets a 404 and none of its bytes."""
+    image = b"\x89PNG\r\n\x1a\n" + b"alice-screenshot" * 4
+    pair.alice.client.cookies.clear()
+    sent = pair.alice.client.post(
+        "/api/v1/feedback",
+        data={"payload": json.dumps(feedback_submission("alice screenshot"))},
+        files=[("screenshots", ("a.png", image, "image/png"))],
+        headers=pair.alice.credentials,
+    )
+    assert sent.status_code == 201, sent.text
+    feedback = sent.json()
+    path = f"/api/v1/feedback/{feedback['id']}/screenshots/{feedback['screenshots'][0]['id']}"
+
+    response = pair.bea.request("GET", path)
+
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "not_found"
+    assert image not in response.content
+    own = pair.alice.request("GET", path)
+    assert own.status_code == 200
+    assert own.content == image
 
 
 def test_a_run_id_is_only_matched_among_the_users_own_sessions(pair: Pair) -> None:

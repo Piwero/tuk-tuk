@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -56,6 +57,21 @@ class Settings(BaseSettings):
     # given to the MCP pod; it names no User. Unset, the exchange answers
     # 404 and MCP tokens authenticate nothing.
     mcp_service_key: str | None = None
+    # The GitHub repository (`owner/name`) an Admin posts Feedback to
+    # (ADR 0023, issue #617). No default, so a self-hosted install never
+    # files into someone else's repository; unset, posting is unavailable.
+    feedback_github_repo: str | None = None
+
+    @field_validator("feedback_github_repo")
+    @classmethod
+    def _repo_is_owner_slash_name(cls, value: str | None) -> str | None:
+        value = (value or "").strip()
+        if not value:
+            return None
+        owner, _, name = value.partition("/")
+        if not owner or not name or "/" in name or any(c.isspace() for c in value):
+            raise ValueError("FEEDBACK_GITHUB_REPO must look like owner/name")
+        return value
 
     # Encrypts sensitive columns of the DB-backed `settings` table (ADR
     # 0008) — the Google client secret, and (app.routers.v1.google /

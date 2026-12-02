@@ -168,6 +168,15 @@ See [the self-hosting guide](../../docs/self-hosting/google-sign-in.md) for
 the Google Cloud and SMTP setup, and how to verify both before inviting
 anyone.
 
+## Feedback posting (optional)
+
+`FEEDBACK_GITHUB_REPO` in `configmap.yaml` (`owner/name`, empty by default)
+is the repository an Admin posts Users' Feedback to as GitHub issues (issue
+#617, ADR 0023). Left empty, the Post button is hidden and tuk-tuk never
+writes to GitHub. It is not a secret: posting uses the clicking Admin's own
+GitHub Token for that owner, which must have **Issues: write** on the
+repository. Restart the pod after changing it.
+
 ## Google Calendar integration (optional)
 
 Unlike `tuk-tuk-auth`, `tuk-tuk-google` is genuinely optional (issue

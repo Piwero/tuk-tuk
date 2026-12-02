@@ -145,6 +145,9 @@ export function UserRow({
           </time>
         )}
       </td>
+      <td className="users-cell-feedback">
+        {account.is_admin ? "Always" : account.can_send_feedback ? "Allowed" : "Not allowed"}
+      </td>
       {actions !== undefined && <td className="users-cell-actions">{actions}</td>}
     </tr>
   );
@@ -316,6 +319,7 @@ export function UsersPanel({
                 <th scope="col">Role</th>
                 <th scope="col">Status</th>
                 <th scope="col">Last active</th>
+                <th scope="col">Feedback</th>
                 <th scope="col">
                   <span className="visually-hidden">Actions</span>
                 </th>

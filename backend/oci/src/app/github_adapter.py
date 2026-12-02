@@ -11,6 +11,7 @@ import httpx
 
 from app.github_source import (
     FINE_GRAINED_PREFIX,
+    CreatedIssue,
     GitHubCiStatus,
     GitHubIssue,
     GitHubLabel,
@@ -20,6 +21,7 @@ from app.github_source import (
     GitHubRepository,
     GitHubReviewDecision,
     GitHubTokenIdentity,
+    GitHubTokenPermissionError,
     GitHubTokenType,
     OpenIssues,
     OpenPullRequests,
@@ -53,6 +55,32 @@ def _raise_for_error_response(response: httpx.Response, action: str) -> None:
     if response.status_code == 401:
         raise TerminalGitHubSourceError(f"GitHub rejected the token {action}")
     raise TransientGitHubSourceError(f"GitHub returned {response.status_code} {action}")
+
+
+# Created when missing, so the posted issue can carry it (issue #617).
+_LABEL_DEFAULTS = {
+    "from-app": {
+        "name": "from-app",
+        "color": "0e8a16",
+        "description": "Filed from tuk-tuk Feedback",
+    },
+}
+
+
+def _raise_for_write_response(response: httpx.Response, action: str) -> None:
+    """Like `_raise_for_error_response`, but a write GitHub refuses with 403
+    or 404 means the token lacks the permission (a fine-grained token
+    sees no repository it may not write to, so GitHub answers 404). A
+    secondary rate limit also answers 403, with a Retry-After header or
+    an exhausted quota, and stays transient."""
+    if response.is_success:
+        return
+    rate_limited = "retry-after" in response.headers or (
+        response.headers.get("x-ratelimit-remaining") == "0"
+    )
+    if response.status_code in (403, 404) and not rate_limited:
+        raise GitHubTokenPermissionError(f"GitHub returned {response.status_code} {action}")
+    _raise_for_error_response(response, action)
 
 
 def _parse_expiry(value: str | None) -> datetime | None:
@@ -381,3 +409,23 @@ class GitHubApiSource:
                 for node, connection in readable
             )
         )
+
+    async def create_issue(
+        self, token: str, repository: str, title: str, body: str, labels: list[str]
+    ) -> CreatedIssue:
+        action = "creating an issue"
+        async with self._client(token, action) as client:
+            for label in (name for name in labels if name in _LABEL_DEFAULTS):
+                created = await client.post(
+                    f"/repos/{repository}/labels", json=_LABEL_DEFAULTS[label]
+                )
+                # 422: the label already exists (or GitHub made it for us).
+                if created.status_code not in (200, 201, 422):
+                    _raise_for_write_response(created, action)
+            response = await client.post(
+                f"/repos/{repository}/issues",
+                json={"title": title, "body": body, "labels": labels},
+            )
+            _raise_for_write_response(response, action)
+            data = response.json()
+            return CreatedIssue(number=int(data["number"]), url=str(data["html_url"]))

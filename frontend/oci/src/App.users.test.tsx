@@ -32,7 +32,7 @@ function perceived(cell: Element): string {
 }
 
 /** The table's body rows, top to bottom, as [user, role, status, last
- * active] texts — every column but the row menus' (#481), which has no
+ * active, feedback] texts — every column but the row menus' (#481), which has no
  * text of its own. */
 function listedRows(): string[][] {
   const table = screen.getByRole("table", { name: "Users" });
@@ -77,8 +77,8 @@ describe("Users list", () => {
       ),
     ).toBeInTheDocument();
     expect(listedRows()).toEqual([
-      ["rafa You rafa@example.org", "Admin", "Active", "Now"],
-      ["ines ines@example.org", "Member", "Active", "Never"],
+      ["rafa You rafa@example.org", "Admin", "Active", "Now", "Always"],
+      ["ines ines@example.org", "Member", "Active", "Never", "Not allowed"],
     ]);
     expect(listReads(api)).toHaveLength(1);
   });
@@ -100,12 +100,12 @@ describe("Users list", () => {
     await screen.findByRole("table", { name: "Users" });
     expect(screen.getByRole("columnheader", { name: "Last active" })).toBeInTheDocument();
     expect(listedRows()).toEqual([
-      ["admin You admin@example.com", "Admin", "Active", "Now"],
-      ["pat pat@example.com", "Member", "Active", "Now"],
-      ["ines ines@example.com", "Member", "Active", "2 hours ago"],
-      ["lu lu@example.com", "Member", "Active", "6 days ago"],
-      ["noor noor@example.com", "Member", "Active", "Mar 4, 2026"],
-      ["tomas tomas@example.com", "Member", "Temporary password", "Never"],
+      ["admin You admin@example.com", "Admin", "Active", "Now", "Always"],
+      ["pat pat@example.com", "Member", "Active", "Now", "Not allowed"],
+      ["ines ines@example.com", "Member", "Active", "2 hours ago", "Not allowed"],
+      ["lu lu@example.com", "Member", "Active", "6 days ago", "Not allowed"],
+      ["noor noor@example.com", "Member", "Active", "Mar 4, 2026", "Not allowed"],
+      ["tomas tomas@example.com", "Member", "Temporary password", "Never", "Not allowed"],
     ]);
     expect(listReads(api)).toEqual(["/api/v1/admin/users?limit=200"]);
   });
@@ -127,12 +127,12 @@ describe("Users list", () => {
     await screen.findByRole("table", { name: "Users" });
     expect(screen.getByRole("heading", { name: "6 users" })).toBeInTheDocument();
     expect(listedRows()).toEqual([
-      ["admin You admin@example.com", "Admin", "Active", "Now"],
-      ["tomas tomas@example.com", "Member", "Temporary password", "Never"],
-      ["ines ines@example.com", "Member", "Active", "Never"],
-      ["old", "Member", "Temporary password", "Never"],
-      ["marta marta@example.com", "Member", "Disabled", "Never"],
-      ["zed zed@example.com", "Admin", "Disabled", "Never"],
+      ["admin You admin@example.com", "Admin", "Active", "Now", "Always"],
+      ["tomas tomas@example.com", "Member", "Temporary password", "Never", "Not allowed"],
+      ["ines ines@example.com", "Member", "Active", "Never", "Not allowed"],
+      ["old", "Member", "Temporary password", "Never", "Not allowed"],
+      ["marta marta@example.com", "Member", "Disabled", "Never", "Not allowed"],
+      ["zed zed@example.com", "Admin", "Disabled", "Never", "Always"],
     ]);
   });
 

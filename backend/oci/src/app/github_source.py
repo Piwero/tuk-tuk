@@ -173,6 +173,20 @@ class TerminalGitHubSourceError(GitHubSourceError):
     was never valid. Retrying can never succeed on its own."""
 
 
+class GitHubTokenPermissionError(GitHubSourceError):
+    """GitHub refused a write (403 or 404) because the token lacks the
+    permission, or cannot see the repository: it needs `Issues: write`
+    there (issue #617). The token itself is still good."""
+
+
+@dataclass(frozen=True)
+class CreatedIssue:
+    """The GitHub Issue `create_issue` filed."""
+
+    number: int
+    url: str
+
+
 class GitHubSource(Protocol):
     async def identify_token(self, token: str) -> GitHubTokenIdentity:
         """Ask GitHub who `token` belongs to, what kind of token it is and
@@ -199,4 +213,14 @@ class GitHubSource(Protocol):
         through `token` in one round trip: at most 100 most recently updated
         per repository, plus each repository's total open count. Pull
         Requests are never among them."""
+        ...
+
+    async def create_issue(
+        self, token: str, repository: str, title: str, body: str, labels: list[str]
+    ) -> CreatedIssue:
+        """File a GitHub Issue in `repository` (`owner/name`) through
+        `token`: the one write tuk-tuk makes to GitHub (ADR 0023, issue
+        #617). Makes sure each label exists first. Raises
+        GitHubTokenPermissionError when the token may not write issues
+        there."""
         ...

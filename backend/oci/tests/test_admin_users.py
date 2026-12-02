@@ -24,6 +24,7 @@ ACCOUNT_FIELDS = {
     "last_active_at",
     # How the account signs in (issue #586): booleans and an email, no secret.
     "has_password",
+    "can_send_feedback",
     "google_email",
 }
 NEW_USER = {"username": "cy", "email": "cy@example.com", "temp_password": TEMP_PASSWORD}
@@ -118,6 +119,7 @@ class TestCreatingAUser:
             "last_active_at": None,
             "has_password": True,
             "google_email": None,
+            "can_send_feedback": False,
         }
         client.cookies.clear()
         log_in(client, "cy@example.com", TEMP_PASSWORD)
@@ -462,4 +464,5 @@ class TestListingUsers:
             "last_active_at": None,
             "has_password": True,
             "google_email": None,
+            "can_send_feedback": False,
         }

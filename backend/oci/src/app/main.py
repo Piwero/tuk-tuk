@@ -25,6 +25,7 @@ from app.mailer import Mailer, build_mailer
 from app.middleware import SessionAuthMiddleware
 from app.ownership import create_session_factory
 from app.routers.v1 import (
+    admin_feedback,
     admin_invitations,
     admin_users,
     api_tokens,
@@ -35,6 +36,7 @@ from app.routers.v1 import (
     check_items,
     completed_occurrences,
     events,
+    feedback,
     focus_sessions,
     folders,
     github,
@@ -148,6 +150,8 @@ def create_app(
     app.include_router(check_item_suggestions.router)
     app.include_router(completed_occurrences.router)
     app.include_router(events.router)
+    app.include_router(feedback.router)
+    app.include_router(admin_feedback.router)
     app.include_router(folders.router)
     app.include_router(now.router)
     app.include_router(focus_sessions.router)

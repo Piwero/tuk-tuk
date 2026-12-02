@@ -143,4 +143,5 @@ class TestVisibility:
             "last_active_at",
             "has_password",
             "google_email",
+            "can_send_feedback",
         }

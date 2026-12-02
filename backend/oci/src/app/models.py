@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    LargeBinary,
     String,
     Table,
     Text,
@@ -65,6 +66,9 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(CITEXT, unique=True, default=None)
     password_hash: Mapped[str | None] = mapped_column(Text, default=None)
     is_admin: Mapped[bool] = mapped_column(default=False)
+    # Set by Admins only (ADR 0023): not part of the User's own settings.
+    # Admins can always send, whatever it says: see `may_send_feedback`.
+    can_send_feedback: Mapped[bool] = mapped_column(default=False)
     is_active: Mapped[bool] = mapped_column(default=True)
     session_epoch: Mapped[int] = mapped_column(default=0)
     must_change_password: Mapped[bool] = mapped_column(default=False)
@@ -94,6 +98,10 @@ class User(Base):
     )
 
     @property
+    def may_send_feedback(self) -> bool:
+        return self.is_admin or self.can_send_feedback
+
+    @property
     def has_password(self) -> bool:
         """Whether the User can sign in with a password at all: not, when
         admitted by invitation and signing in with Google only."""
@@ -102,6 +110,66 @@ class User(Base):
     def link_google(self, subject: str | None, email: str | None, now: datetime | None) -> None:
         """Sets (or, all None, removes) the Google login identity."""
         self.google_subject, self.google_email, self.google_linked_at = subject, email, now
+
+
+class Feedback(Base):
+    """A User's report of a bug or wish for a feature, for the Admins to
+    triage (ADR 0023, issue #614). New until an Admin posts or dismisses it.
+
+    Deliberately NOT an `OwnedMixin` model: Admins read every User's
+    Feedback (ADR 0023 amends ADR 0018), which the central owner filter
+    would hide. The reporter is the plain `user_id` column, and any query
+    for a User's own Feedback must filter on it explicitly.
+    """
+
+    __tablename__ = "feedback"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # "bug" | "feature_request"
+    description: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="new")  # new|posted|dismissed
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Context captured by the client when sending.
+    app_version: Mapped[str] = mapped_column(String(64))
+    route: Mapped[str] = mapped_column(String(512))
+    user_agent: Mapped[str] = mapped_column(String(512))
+    viewport_width: Mapped[int]
+    viewport_height: Mapped[int]
+    client_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # The Admin's draft of the future GitHub issue (#621), kept apart from
+    # the original. All three are NULL until an Admin saves one: the draft
+    # then reads as derived from the original, and "reset" sets them back
+    # to NULL. Saved together, so they are all NULL or all set.
+    draft_title: Mapped[str | None] = mapped_column(String(256), default=None)
+    draft_body: Mapped[str | None] = mapped_column(Text, default=None)
+    draft_kind: Mapped[str | None] = mapped_column(String(16), default=None)
+
+    # Set when an Admin dismisses (and, later, posts) it; cleared on reopen.
+    # The 90-day screenshot retention counts from here.
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    dismissal_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    # The GitHub Issue it was posted as (#617); both set when status is posted.
+    issue_number: Mapped[int | None] = mapped_column(default=None)
+    issue_url: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class FeedbackScreenshot(Base):
+    """An image attached to a Feedback (ADR 0023, issue #615), kept as bytes
+    in Postgres: at most 3 per Feedback, 5 MB each, PNG/JPEG/WebP. Like
+    Feedback it is not owned: the reporter and Admins may read it, checked
+    through its Feedback's `user_id`. `data` is None once purged."""
+
+    __tablename__ = "feedback_screenshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    feedback_id: Mapped[int] = mapped_column(
+        ForeignKey("feedback.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int]
+    content_type: Mapped[str] = mapped_column(String(32))
+    size: Mapped[int]
+    data: Mapped[bytes | None] = mapped_column(LargeBinary)
 
 
 class Invitation(Base):

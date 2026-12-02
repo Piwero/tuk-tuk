@@ -58,6 +58,7 @@ from app.calendar_source import (  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.db import DatabaseUrl, run_migrations  # noqa: E402
 from app.github_source import (  # noqa: E402
+    CreatedIssue,
     GitHubCiStatus,
     GitHubIssue,
     GitHubLabel,
@@ -495,6 +496,9 @@ class FakeGitHubSource:
         self.identify_calls: list[str] = []
         self.pull_request_calls: list[tuple[str, list[str]]] = []
         self.issue_calls: list[tuple[str, list[str]]] = []
+        # Posting Feedback (#617): what `create_issue` was asked to file.
+        self.create_issue_calls: list[dict[str, Any]] = []
+        self._create_issue_errors: dict[str, Exception] = {}
 
     def register_token(
         self,
@@ -634,6 +638,30 @@ class FakeGitHubSource:
                 )
             )
         return OpenIssues(repositories=tuple(results))
+
+    def register_create_issue_error(self, token: str, error: Exception) -> None:
+        """Every `create_issue` for this token raises `error`."""
+        self._create_issue_errors[token] = error
+
+    async def create_issue(
+        self, token: str, repository: str, title: str, body: str, labels: list[str]
+    ) -> CreatedIssue:
+        self.create_issue_calls.append(
+            {
+                "token": token,
+                "repository": repository,
+                "title": title,
+                "body": body,
+                "labels": list(labels),
+            }
+        )
+        error = self._create_issue_errors.get(token)
+        if error is not None:
+            raise error
+        if token not in self._identities:
+            raise TerminalGitHubSourceError("Bad credentials")
+        number = len(self.create_issue_calls)
+        return CreatedIssue(number=number, url=f"https://github.com/{repository}/issues/{number}")
 
     async def identify_token(self, token: str) -> GitHubTokenIdentity:
         self.identify_calls.append(token)

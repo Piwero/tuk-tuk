@@ -146,6 +146,20 @@ click **Advanced → Go to (your project)**.
 
 Each redirect address must also be listed in `CORS_ORIGINS` (see above).
 
+## Optional: post Feedback to GitHub
+
+Users you allow can send Feedback, which lands in an Admin-only inbox in
+**Settings → Feedback**. To let an Admin post it to GitHub as an issue, set
+`FEEDBACK_GITHUB_REPO=owner/name` in `.env` and restart. There is no default:
+unset, the **Post to GitHub** button is hidden and nothing is ever filed.
+
+Posting uses the Admin's own GitHub Token for the repository's owner (add it
+in **Settings → GitHub**). Besides the read-only permissions the GitHub view
+needs, that token needs **Issues: write** on the repository. Without it, the
+post fails with "your GitHub Token lacks Issues: write". Tuk Tuk creates the
+`from-app` label if it is missing; GitHub's API cannot attach images, so the
+Admin downloads the screenshots and attaches them by hand.
+
 ## Optional: enable voice
 
 For hands-free Task and Habit changes, see [Set up the Voice Assistant](voice.md).

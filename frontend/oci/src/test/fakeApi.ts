@@ -547,6 +547,37 @@ export interface FakeUser {
   /** The Google account this User signs in with (#586), if any. A User
    * admitted by invitation has `password: ""`: none at all. */
   google_email?: string | null;
+  /** The Admin-controlled "Can send Feedback" flag (ADR 0023); off when
+   * absent. Admins can always send. */
+  can_send_feedback?: boolean;
+}
+
+/** A Feedback as sent (ADR 0023, #614). */
+export interface FakeFeedback {
+  id: number;
+  user_id: number;
+  kind: "bug" | "feature_request";
+  description: string;
+  status: "new" | "posted" | "dismissed";
+  created_at: string;
+  /** The Admin's saved draft (#621); absent until one is saved. */
+  draft?: { title: string; body: string; kind: "bug" | "feature_request" };
+  /** Why an Admin dismissed it (#616); absent or null when none was given. */
+  dismissal_reason?: string | null;
+  /** When it was dismissed (or posted); cleared on reopen. */
+  resolved_at?: string | null;
+  /** The GitHub Issue it was posted as (#617). */
+  issue_number?: number | null;
+  issue_url?: string | null;
+  context: {
+    app_version: string;
+    route: string;
+    user_agent: string;
+    viewport: { width: number; height: number };
+    client_time: string;
+  };
+  /** Images attached to it (#615); the fake keeps only their metadata. */
+  screenshots?: { id: number; content_type: string; size: number; expired?: boolean }[];
 }
 
 /** An invitation (#586), as the admin invitations API keeps it. The fake
@@ -604,6 +635,17 @@ export interface FakeApiState {
    * /setup creates the first Admin. Mutate a user directly to simulate an
    * admin disabling them or setting a forced step. */
   users: FakeUser[];
+  /** Feedback sent through POST /feedback (#614), as the backend stores it. Seed
+   * ten recent ones for a User to reach the rate limit. */
+  feedback: FakeFeedback[];
+  /** Makes POST /feedback with screenshots fail with this error code (#615). */
+  failScreenshots?: string;
+  /** What GET /admin/feedback/posting answers (#617): the target repository
+   * (null when FEEDBACK_GITHUB_REPO is unset) and whether the Admin holds a
+   * token for its owner. */
+  feedbackPosting: { repository: string | null; has_token: boolean };
+  /** Makes POST /admin/feedback/:id/post fail with this error (#617). */
+  failPost?: { status: number; code: string; message: string };
   /** Whose session the cookie carries while `loggedIn`. */
   sessionUserId: number;
   /** Every user's API tokens (#413), revoked ones included. */
@@ -753,6 +795,8 @@ export interface FakeApiState {
    * Defaults to false, matching a fresh deployment with nothing
    * configured. Entirely independent of `assistAvailable`. */
   assistantAvailable: boolean;
+  /** Makes the Feedback "Rewrite with AI" endpoint answer a provider failure (#618). */
+  feedbackRewriteFails: boolean;
   /** The Assistant's provider config Settings reads/writes (ADR 0009). All
    * null/unset by default, matching a fresh deployment. */
   assistantBaseUrl: string | null;
@@ -903,6 +947,7 @@ function currentUserRecord(account: FakeUser): Record<string, unknown> {
     password_changed_at: account.password_changed_at,
     has_password: account.password !== "",
     google_email: account.google_email ?? null,
+    can_send_feedback: account.is_admin || account.can_send_feedback === true,
   };
 }
 
@@ -921,6 +966,7 @@ function adminUserRecord(account: FakeUser): Record<string, unknown> {
     last_active_at: account.last_active_at,
     has_password: account.password !== "",
     google_email: account.google_email ?? null,
+    can_send_feedback: account.can_send_feedback === true,
   };
 }
 
@@ -1448,6 +1494,10 @@ export function installFakeApi({
   timers = [],
   loggedIn = true,
   users = [FAKE_ADMIN],
+  feedback = [],
+  failScreenshots,
+  feedbackPosting = { repository: null, has_token: false },
+  failPost,
   sessionUserId,
   apiTokens = [],
   googleConfigured = false,
@@ -1498,6 +1548,7 @@ export function installFakeApi({
   assistParseResult = null,
   assistParseFails = false,
   assistantAvailable = false,
+  feedbackRewriteFails = false,
   assistantBaseUrl = null,
   assistantModel = null,
   assistantApiKeySet = false,
@@ -1524,6 +1575,10 @@ export function installFakeApi({
   /** The instance's accounts; `[]` starts on a fresh install that needs
    * setup. Defaults to FAKE_ADMIN alone. */
   users?: FakeUser[];
+  feedback?: FakeFeedback[];
+  failScreenshots?: string;
+  feedbackPosting?: { repository: string | null; has_token: boolean };
+  failPost?: { status: number; code: string; message: string };
   /** Whose session `loggedIn` starts with; defaults to the first user. */
   sessionUserId?: number;
   /** API tokens of any user (#413); see `fakeApiToken`. */
@@ -1629,6 +1684,7 @@ export function installFakeApi({
   assistParseFails?: boolean;
   /** The Assistant availability probe's answer (ADR 0009, issue #185). */
   assistantAvailable?: boolean;
+  feedbackRewriteFails?: boolean;
   /** The saved Assistant config Settings reads on mount (ADR 0009). */
   assistantBaseUrl?: string | null;
   assistantModel?: string | null;
@@ -1671,6 +1727,10 @@ export function installFakeApi({
     writeGate: null,
     loggedIn,
     users: users.map((account) => ({ ...account })),
+    feedback: feedback.map((item) => ({ ...item })),
+    failScreenshots,
+    feedbackPosting: { ...feedbackPosting },
+    failPost,
     sessionUserId: sessionUserId ?? users[0]?.id ?? 0,
     apiTokens: apiTokens.map((token) => ({ ...token })),
     googleConfigured,
@@ -1749,6 +1809,7 @@ export function installFakeApi({
     assistParseResult,
     assistParseFails,
     assistantAvailable,
+    feedbackRewriteFails,
     assistantBaseUrl,
     assistantModel,
     assistantApiKeySet,
@@ -2398,7 +2459,12 @@ export function installFakeApi({
       if (target === undefined) {
         return notFound(`User ${match[1]} not found`);
       }
-      const input = body as { is_active?: boolean; is_admin?: boolean; email?: string };
+      const input = body as {
+        is_active?: boolean;
+        is_admin?: boolean;
+        can_send_feedback?: boolean;
+        email?: string;
+      };
       if (input.email !== undefined) {
         const email = input.email.trim();
         if (!EMAIL_PATTERN.test(email)) {
@@ -2435,6 +2501,9 @@ export function installFakeApi({
       }
       if (input.is_admin !== undefined) {
         target.is_admin = input.is_admin;
+      }
+      if (input.can_send_feedback !== undefined) {
+        target.can_send_feedback = input.can_send_feedback;
       }
       return json(adminUserRecord(target));
     }
@@ -2538,7 +2607,25 @@ export function installFakeApi({
   const handle = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input), "http://localhost");
     const method = (init?.method ?? "GET").toUpperCase();
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    // Multipart (Feedback screenshots, #615) is recorded as its JSON `payload`
+    // plus the files' metadata, so tests read it like any other body.
+    const uploads: File[] =
+      init?.body instanceof FormData
+        ? init.body.getAll("screenshots").filter((part): part is File => part instanceof File)
+        : [];
+    const body =
+      init?.body instanceof FormData
+        ? {
+            ...JSON.parse(String(init.body.get("payload"))),
+            screenshots: uploads.map((file) => ({
+              name: file.name,
+              type: file.type,
+              size: file.size,
+            })),
+          }
+        : init?.body
+          ? JSON.parse(String(init.body))
+          : undefined;
     state.requests.push({ method, url: url.pathname + url.search, body });
     if (method === "GET" && state.readGate?.match(url.pathname) === true) {
       await state.readGate.gate;
@@ -2798,6 +2885,266 @@ export function installFakeApi({
         account.email = email;
       }
       return json(currentUserRecord(account));
+    }
+    if (url.pathname.startsWith("/api/v1/admin/feedback")) {
+      const viewer = sessionUser() as FakeUser;
+      if (!viewer.is_admin) {
+        return json(
+          { error: { code: "admin_required", message: "Only an Admin can do this" } },
+          403,
+        );
+      }
+      const reporter = (userId: number): { id: number; username: string } => ({
+        id: userId,
+        username: state.users.find((candidate) => candidate.id === userId)?.username ?? "unknown",
+      });
+      if (method === "GET" && url.pathname === "/api/v1/admin/feedback/count") {
+        return json({ new: state.feedback.filter((item) => item.status === "new").length });
+      }
+      if (method === "GET" && url.pathname === "/api/v1/admin/feedback/posting") {
+        return json(state.feedbackPosting);
+      }
+      if (method === "GET" && url.pathname === "/api/v1/admin/feedback") {
+        const newestFirst = [...state.feedback].sort(
+          (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id,
+        );
+        return json({
+          items: newestFirst.map((item) => ({
+            id: item.id,
+            kind: item.kind,
+            status: item.status,
+            reporter: reporter(item.user_id),
+            created_at: item.created_at,
+            preview: item.description,
+            dismissal_reason: item.dismissal_reason ?? null,
+            resolved_at: item.resolved_at ?? null,
+            issue_number: item.issue_number ?? null,
+            issue_url: item.issue_url ?? null,
+          })),
+        });
+      }
+      const draftMatch = /^\/api\/v1\/admin\/feedback\/(\d+)\/draft$/.exec(url.pathname);
+      if (draftMatch !== null) {
+        const item = state.feedback.find((candidate) => candidate.id === Number(draftMatch[1]));
+        if (item === undefined) {
+          return json({ error: { code: "not_found", message: "Feedback not found" } }, 404);
+        }
+        const draftOf = (): Record<string, unknown> => ({
+          title: item.draft?.title ?? (item.description.split("\n")[0] ?? "").trim().slice(0, 256),
+          body: item.draft?.body ?? item.description,
+          kind: item.draft?.kind ?? item.kind,
+          edited: item.draft !== undefined,
+        });
+        if (method === "GET") {
+          return json(draftOf());
+        }
+        if (item.status === "posted") {
+          return json(
+            { error: { code: "feedback_locked", message: "Posted Feedback is locked" } },
+            409,
+          );
+        }
+        if (method === "PUT") {
+          const input = body as { title: string; body: string; kind: "bug" | "feature_request" };
+          item.draft = { title: input.title.trim(), body: input.body, kind: input.kind };
+          return json(draftOf());
+        }
+        if (method === "DELETE") {
+          delete item.draft;
+          return json(draftOf());
+        }
+      }
+      const rewriteMatch = /^\/api\/v1\/admin\/feedback\/(\d+)\/rewrite$/.exec(url.pathname);
+      if (method === "POST" && rewriteMatch !== null) {
+        const item = state.feedback.find((candidate) => candidate.id === Number(rewriteMatch[1]));
+        if (item === undefined) {
+          return json({ error: { code: "not_found", message: "Feedback not found" } }, 404);
+        }
+        if (item.status === "posted") {
+          return json(
+            { error: { code: "feedback_locked", message: "Posted Feedback is locked" } },
+            409,
+          );
+        }
+        // A provider call takes a moment: long enough to observe the busy state.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (!state.assistantAvailable) {
+          return json(
+            { error: { code: "assistant_not_configured", message: "No Assistant provider" } },
+            409,
+          );
+        }
+        if (state.feedbackRewriteFails) {
+          return json(
+            {
+              error: {
+                code: "assistant_failed",
+                message: "The Assistant could not rewrite this: the provider did not answer",
+              },
+            },
+            502,
+          );
+        }
+        item.draft = {
+          title: "Rewritten title",
+          body: "Rewritten body",
+          kind: item.draft?.kind ?? item.kind,
+        };
+        return json({ ...item.draft, edited: true });
+      }
+      const detailMatch = /^\/api\/v1\/admin\/feedback\/(\d+)(?:\/(dismiss|reopen|post))?$/.exec(
+        url.pathname,
+      );
+      if (detailMatch !== null) {
+        const item = state.feedback.find((candidate) => candidate.id === Number(detailMatch[1]));
+        if (item === undefined) {
+          return json({ error: { code: "not_found", message: "Feedback not found" } }, 404);
+        }
+        const detail = (): Response =>
+          json({
+            id: item.id,
+            kind: item.kind,
+            status: item.status,
+            reporter: reporter(item.user_id),
+            created_at: item.created_at,
+            description: item.description,
+            context: item.context,
+            screenshots: (item.screenshots ?? []).map((shot) => ({
+              ...shot,
+              expired: shot.expired === true,
+            })),
+            screenshots_expired: (item.screenshots ?? []).some((shot) => shot.expired === true),
+            dismissal_reason: item.dismissal_reason ?? null,
+            resolved_at: item.resolved_at ?? null,
+            issue_number: item.issue_number ?? null,
+            issue_url: item.issue_url ?? null,
+          });
+        if (method === "GET" && detailMatch[2] === undefined) {
+          return detail();
+        }
+        if (method === "POST" && detailMatch[2] === "dismiss") {
+          if (item.status !== "new") {
+            return json(
+              {
+                error: { code: "feedback_not_new", message: "Only New feedback can be dismissed" },
+              },
+              409,
+            );
+          }
+          const reason = ((body as { reason?: string | null } | undefined)?.reason ?? "").trim();
+          item.status = "dismissed";
+          item.dismissal_reason = reason === "" ? null : reason;
+          item.resolved_at = new Date().toISOString();
+          return detail();
+        }
+        if (method === "POST" && detailMatch[2] === "post") {
+          if (item.status !== "new") {
+            return json(
+              { error: { code: "feedback_locked", message: "Posted Feedback is locked" } },
+              409,
+            );
+          }
+          if (state.failPost !== undefined) {
+            return json(
+              { error: { code: state.failPost.code, message: state.failPost.message } },
+              state.failPost.status,
+            );
+          }
+          item.status = "posted";
+          item.issue_number = item.id;
+          item.issue_url = `https://github.com/${state.feedbackPosting.repository}/issues/${item.id}`;
+          item.resolved_at = new Date().toISOString();
+          return detail();
+        }
+        if (method === "POST" && detailMatch[2] === "reopen") {
+          if (item.status !== "dismissed") {
+            return json(
+              {
+                error: {
+                  code: "feedback_not_dismissed",
+                  message: "Only dismissed feedback can be reopened",
+                },
+              },
+              409,
+            );
+          }
+          item.status = "new";
+          item.dismissal_reason = null;
+          item.resolved_at = null;
+          return detail();
+        }
+      }
+    }
+    if (method === "GET" && url.pathname === "/api/v1/feedback") {
+      const reader = sessionUser() as FakeUser;
+      const mine = state.feedback
+        .filter((item) => item.user_id === reader.id)
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+      return json({
+        items: mine.map((item) => ({
+          id: item.id,
+          kind: item.kind,
+          status: item.status,
+          created_at: item.created_at,
+          description: item.description,
+          dismissal_reason: item.dismissal_reason ?? null,
+          resolved_at: item.resolved_at ?? null,
+          issue_number: item.issue_number ?? null,
+          issue_url: item.issue_url ?? null,
+          screenshots_expired: (item.screenshots ?? []).some((shot) => shot.expired === true),
+        })),
+      });
+    }
+    if (method === "POST" && url.pathname === "/api/v1/feedback") {
+      const sender = sessionUser() as FakeUser;
+      if (!sender.is_admin && sender.can_send_feedback !== true) {
+        return json(
+          { error: { code: "feedback_not_allowed", message: "Sending feedback is not enabled" } },
+          403,
+        );
+      }
+      if (uploads.length > 0 && state.failScreenshots !== undefined) {
+        return json(
+          { error: { code: state.failScreenshots, message: "Screenshots refused" } },
+          422,
+        );
+      }
+      const sent = body as Omit<FakeFeedback, "id" | "user_id" | "status" | "created_at">;
+      const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+      const recent = state.feedback.filter(
+        (item) => item.user_id === sender.id && Date.parse(item.created_at) > dayAgo,
+      );
+      if (recent.length >= 10) {
+        return json(
+          { error: { code: "feedback_rate_limited", message: "Too much feedback today" } },
+          429,
+        );
+      }
+      const stored: FakeFeedback = {
+        id: state.feedback.length + 1,
+        user_id: sender.id,
+        status: "new",
+        created_at: new Date().toISOString(),
+        kind: sent.kind,
+        description: sent.description,
+        context: sent.context,
+        screenshots: uploads.map((file, index) => ({
+          id: index + 1,
+          content_type: file.type,
+          size: file.size,
+        })),
+      };
+      state.feedback.push(stored);
+      return json(
+        {
+          id: stored.id,
+          kind: stored.kind,
+          status: stored.status,
+          created_at: stored.created_at,
+          screenshots: stored.screenshots,
+        },
+        201,
+      );
     }
     if (
       url.pathname === "/api/v1/auth/me/tokens" ||

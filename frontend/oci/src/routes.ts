@@ -32,13 +32,15 @@ const STATIC_VIEW_PATHS: Record<StaticViewKind, string> = {
 };
 
 /** Settings' tabs (#474), each at its own URL. `/settings` alone is an alias
- * for My account, so old bookmarks/links to it still resolve. Users is for
+ * for My account, so old bookmarks/links to it still resolve. Users and Feedback are for
  * Admins only; SettingsView resolves it to My account for anyone else. */
-export type SettingsTab = "account" | "users" | "github";
+export type SettingsTab = "account" | "users" | "feedback" | "my-feedback" | "github";
 
 const SETTINGS_TAB_PATHS: Record<SettingsTab, string> = {
   account: "/settings/account",
   users: "/settings/users",
+  feedback: "/settings/feedback",
+  "my-feedback": "/settings/my-feedback",
   github: "/settings/github",
 };
 

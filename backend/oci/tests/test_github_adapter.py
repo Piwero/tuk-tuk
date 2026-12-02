@@ -14,6 +14,7 @@ from app.github_source import (
     GitHubLabel,
     GitHubOwner,
     GitHubRepository,
+    GitHubTokenPermissionError,
     TerminalGitHubSourceError,
     TransientGitHubSourceError,
 )
@@ -630,3 +631,67 @@ class TestListOpenIssues:
 
         with pytest.raises(TransientGitHubSourceError):
             await adapter(handle).list_open_issues(TOKEN, [DOTFILES])
+
+
+class TestCreateIssue:
+    """Filing a GitHub Issue (Feedback, issue #617): the one write."""
+
+    LABELS = ["bug", "needs-triage", "from-app"]
+
+    def recording(
+        self, issue_status: int = 201, headers: dict[str, str] | None = None
+    ) -> tuple[list[httpx.Request], GitHubApiSource]:
+        seen: list[httpx.Request] = []
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            if request.url.path.endswith("/labels"):
+                return httpx.Response(422, json={"message": "already_exists"})
+            if issue_status == 201:
+                return httpx.Response(
+                    201, json={"number": 42, "html_url": "https://github.com/o/r/issues/42"}
+                )
+            return httpx.Response(issue_status, json={"message": "no"}, headers=headers)
+
+        return seen, adapter(handle)
+
+    async def test_files_the_issue_after_ensuring_its_labels(self) -> None:
+        seen, source = self.recording()
+
+        created = await source.create_issue(TOKEN, "o/r", "Title", "Body", self.LABELS)
+
+        assert (created.number, created.url) == (42, "https://github.com/o/r/issues/42")
+        label_requests = [r for r in seen if r.url.path == "/repos/o/r/labels"]
+        assert [json.loads(r.content)["name"] for r in label_requests] == ["from-app"]
+        issue = seen[-1]
+        assert (issue.method, issue.url.path) == ("POST", "/repos/o/r/issues")
+        assert json.loads(issue.content) == {
+            "title": "Title",
+            "body": "Body",
+            "labels": self.LABELS,
+        }
+
+    @pytest.mark.parametrize("status", [403, 404])
+    async def test_a_refused_write_is_a_permission_error(self, status: int) -> None:
+        _, source = self.recording(status)
+
+        with pytest.raises(GitHubTokenPermissionError):
+            await source.create_issue(TOKEN, "o/r", "T", "B", self.LABELS)
+
+    async def test_a_rate_limited_403_stays_transient(self) -> None:
+        _, source = self.recording(403, {"retry-after": "30"})
+
+        with pytest.raises(TransientGitHubSourceError):
+            await source.create_issue(TOKEN, "o/r", "T", "B", self.LABELS)
+
+    async def test_a_401_is_terminal(self) -> None:
+        _, source = self.recording(401)
+
+        with pytest.raises(TerminalGitHubSourceError):
+            await source.create_issue(TOKEN, "o/r", "T", "B", self.LABELS)
+
+    async def test_a_server_error_is_transient(self) -> None:
+        _, source = self.recording(500)
+
+        with pytest.raises(TransientGitHubSourceError):
+            await source.create_issue(TOKEN, "o/r", "T", "B", self.LABELS)

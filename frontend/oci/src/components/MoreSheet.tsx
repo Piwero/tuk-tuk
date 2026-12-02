@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import type { CurrentUser, Folder, SmartView, Tag, TaskList } from "../api";
 import { byName, byOrder } from "../ordering";
 import type { SettingsTab } from "../routes";
+import { NewCountBadge } from "./NewCountBadge";
 import { Icon, type IconName } from "./Icon";
 import { AccountSummary } from "./UserMenu";
 
@@ -30,6 +31,9 @@ interface MoreSheetProps {
   user: CurrentUser | null;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  onSendFeedback: () => void;
+  /** How much Feedback is New; the Admin's Feedback row carries it. */
+  newFeedbackCount?: number;
   onLogout?: () => void;
   onClose: () => void;
   onSelectSmart: (view: SmartView) => void;
@@ -46,7 +50,7 @@ interface MoreSheetProps {
 
 interface RowProps {
   icon?: IconName;
-  label: string;
+  label: React.ReactNode;
   selected: boolean;
   onClick: () => void;
   swatch?: string | null;
@@ -132,6 +136,27 @@ export function MoreSheet(props: MoreSheetProps): React.JSX.Element {
                   label="Users"
                   selected={props.settingsTab === "users"}
                   onClick={pick(() => props.onSelectSettingsTab("users"))}
+                />
+              )}
+              {props.user.is_admin && (
+                <Row
+                  icon="message-square"
+                  label={
+                    <>
+                      Feedback
+                      <NewCountBadge count={props.newFeedbackCount ?? 0} />
+                    </>
+                  }
+                  selected={props.settingsTab === "feedback"}
+                  onClick={pick(() => props.onSelectSettingsTab("feedback"))}
+                />
+              )}
+              {props.user.can_send_feedback && (
+                <Row
+                  icon="message-square"
+                  label="Send feedback"
+                  selected={false}
+                  onClick={pick(props.onSendFeedback)}
                 />
               )}
               <button

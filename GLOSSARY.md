@@ -11,7 +11,7 @@ A person with their own account on the instance: a username, an email, and a pas
 _Avoid_: Member, tenant (nothing is shared, so a User belongs to no group)
 
 **Admin**:
-A User who can also manage accounts: invite people, create Users with a temporary password, disable or re-enable them, permanently delete their accounts and local data, reset their passwords, change their email, remove a lost Google sign-in, and grant or remove Admin. Only an Admin admits people; there is no sign-up. Being Admin grants no access to other Users' data.
+A User who can also manage accounts: invite people, create Users with a temporary password, disable or re-enable them, permanently delete their accounts and local data, reset their passwords, change their email, remove a lost Google sign-in, and grant or remove Admin. Only an Admin admits people; there is no sign-up. Being Admin grants no access to other Users' data, except Feedback: Admins read every User's Feedback (ADR 0023) and choose which Users may send it.
 _Avoid_: Superuser, root
 
 **Invitation**:
@@ -260,7 +260,7 @@ _Avoid_: Calendar item, meeting
 
 ## GitHub
 
-tuk-tuk only ever reads GitHub (ADR 0020). Nothing read from GitHub is persisted: Pull Requests and GitHub Issues are fetched live and cached briefly in memory.
+tuk-tuk only reads GitHub (ADR 0020), with one write path: an Admin posting Feedback creates an issue (ADR 0023). Nothing read from GitHub is persisted: Pull Requests and GitHub Issues are fetched live and cached briefly in memory.
 
 **GitHub Token**:
 A fine-grained personal access token a User pasted in Settings → GitHub (issue #578), granting read-only access to one GitHub owner: the User themselves or one organisation. Listed by that owner's login and kind (user or organisation) and its expiry. GitHub names a token's owner nowhere, so it is learned from the repositories the token reads; until it reads one (an organisation's token before the organisation allows or approves fine-grained tokens) its owner is unknown and never guessed (ADR 0020). Checked with GitHub before it is saved; a classic token, or anything else that is not fine-grained, is refused. Stored encrypted with `APP_MASTER_KEY` and never returned by the API. A User holds at most one GitHub Token per known owner. Carries a `connection_state` of "connected" or "needs_reconnect": only a terminal failure (GitHub answers 401) flips it, never a transient one, and a later successful read flips it back. Reconnecting replaces the token in place for the same owner.
@@ -281,6 +281,16 @@ _Avoid_: "PR" in prose, merge request
 **GitHub Issue**:
 An open issue in a Watched Repository, read live from GitHub. Never a Pull Request, although GitHub's own issue listing includes them. Always "GitHub Issue", so it never collides with tuk-tuk's own development issues.
 _Avoid_: Issue (bare), ticket
+
+## Feedback
+
+**Feedback**:
+A User's report to the Admins, sent from the user menu (ADR 0023): a Feedback Kind, a description and context the app captures itself (app version, route, user agent, viewport, client time). Only a User an Admin allowed to send Feedback can (the "Can send Feedback" flag, off by default; Admins always can), at most 10 per rolling 24 hours. New when sent, then Posted (an Admin created a GitHub issue from it) or Dismissed. Unlike everything else a User creates, every Admin can read it.
+_Avoid_: Ticket, report, bug report (a Bug is one Kind)
+
+**Feedback Kind**:
+What a Feedback is about: Bug or Feature Request. Bug by default.
+_Avoid_: Type, category
 
 ## Clients
 

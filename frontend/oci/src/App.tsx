@@ -5,6 +5,7 @@ import {
   fetchCompletedOccurrences,
   fetchCompletedTasks,
   fetchFolders,
+  fetchNewFeedbackCount,
   fetchLists,
   fetchOpenTasks,
   fetchSearchTasks,
@@ -106,6 +107,7 @@ import { SearchView, type SearchState } from "./components/SearchView";
 import { SettingsView } from "./components/SettingsView";
 import { ShortcutHints, ShortcutsProvider } from "./components/ShortcutLayer";
 import { Sidebar } from "./components/Sidebar";
+import { FeedbackDialog } from "./components/FeedbackDialog";
 import { UserMenu } from "./components/UserMenu";
 import { DayRail } from "./components/DayRail";
 import { FocusCard } from "./components/FocusCard";
@@ -364,6 +366,24 @@ export function App({
   const [occurrences, setOccurrences] = useState<CompletedOccurrence[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  // How much Feedback is New, for an Admin's badges (#620). Re-read on every
+  // view change, so what was read on the way out is cleared on the way back.
+  const [newFeedbackCount, setNewFeedbackCount] = useState(0);
+  const isAdminUser = currentUser?.is_admin === true;
+  const refreshNewFeedbackCount = useCallback((): void => {
+    if (!isAdminUser) {
+      setNewFeedbackCount(0);
+      return;
+    }
+    fetchNewFeedbackCount().then(
+      (count) => setNewFeedbackCount(count.new),
+      () => {},
+    );
+  }, [isAdminUser]);
+  useEffect(() => {
+    refreshNewFeedbackCount();
+  }, [refreshNewFeedbackCount, view]);
   // The last Task-saved confirmation (#544), written into a live region that
   // is always mounted. `count` remounts the text so saving twice to the same
   // List is announced twice.
@@ -1660,6 +1680,8 @@ export function App({
                         onSelectTab={(tab) => switchView({ kind: "settings", tab })}
                         darkMode={resolveThemePreference(themePreference) === "dark"}
                         onToggleDarkMode={toggleTheme}
+                        onSendFeedback={() => setFeedbackOpen(true)}
+                        newFeedbackCount={newFeedbackCount}
                         onLogout={onLogout}
                       />
                     )}
@@ -1751,6 +1773,7 @@ export function App({
                     </>
                   )}
                 </div>
+                {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} />}
                 {quickAddOpen && (
                   <Modal title="Quick add" onClose={() => setQuickAddOpen(false)}>
                     <QuickAddDialog
@@ -1781,6 +1804,8 @@ export function App({
                     tab={view.tab}
                     onTabChange={showSettingsTab}
                     onUserChange={setCurrentUser}
+                    newFeedbackCount={newFeedbackCount}
+                    onFeedbackChanged={refreshNewFeedbackCount}
                     googleOAuthError={googleOAuthError}
                     themePreference={themePreference}
                     onThemeChange={chooseTheme}
@@ -1987,6 +2012,8 @@ export function App({
                 user={currentUser}
                 darkMode={resolveThemePreference(themePreference) === "dark"}
                 onToggleDarkMode={toggleTheme}
+                onSendFeedback={() => setFeedbackOpen(true)}
+                newFeedbackCount={newFeedbackCount}
                 onLogout={onLogout}
                 onClose={closeMore}
                 onSelectSmart={(smart) => switchView({ kind: "smart", view: smart })}

@@ -375,6 +375,8 @@ describe("The row menu by keyboard", () => {
     await user.keyboard("{ArrowDown}");
     expect(within(menu).getByRole("menuitem", { name: "Make admin" })).toHaveFocus();
     await user.keyboard("{ArrowDown}");
+    expect(within(menu).getByRole("menuitem", { name: "Allow feedback" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
     expect(within(menu).getByRole("menuitem", { name: "Disable user" })).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(within(menu).getByRole("menuitem", { name: "Delete user account" })).toHaveFocus();

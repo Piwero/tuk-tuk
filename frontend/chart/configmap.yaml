@@ -15,12 +15,14 @@ data:
         # navigation to accounts.google.com, not a frame or fetch, so CSP doesn't
         # need (and can't usefully) name it here. LiveKit Cloud needs HTTPS and WSS
         # for voice session validation and signalling.
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://*.livekit.cloud wss://*.livekit.cloud; frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.livekit.cloud wss://*.livekit.cloud; frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
         add_header X-Frame-Options "DENY" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
         location /api/ {
+            # Feedback screenshots: 3 x 5 MB plus multipart overhead (#615).
+            client_max_body_size 16m;
             proxy_pass http://backend:8900/api/;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;

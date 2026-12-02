@@ -15,6 +15,7 @@ import {
   fetchAssistantConfig,
   fetchAssistantStatus,
   fetchCurrentUser,
+  fetchMyFeedback,
   fetchGoogleAccounts,
   fetchGoogleCalendars,
   fetchGoogleStatus,
@@ -64,6 +65,8 @@ import { ProfileCard } from "./ProfileCard";
 import { QuietHoursSettings } from "./QuietHoursSettings";
 import { ReminderNotificationsSettings } from "./ReminderNotificationsSettings";
 import { ApiTokensCard } from "./ApiTokensCard";
+import { FeedbackInbox, MyFeedbackList } from "./FeedbackInbox";
+import { NewCountBadge } from "./NewCountBadge";
 import { UsersPanel } from "./UsersPanel";
 
 interface MyAccountPanelProps {
@@ -89,6 +92,11 @@ interface SettingsViewProps extends Omit<MyAccountPanelProps, "user" | "onUserCh
   /** Hears every fresh copy of the account record (the read on mount and
    * each profile save), so the user menu names the account as it is now. */
   onUserChange?: (user: CurrentUser) => void;
+  /** How much Feedback is New, for the Feedback tab's badge (#620). */
+  newFeedbackCount?: number;
+  /** Heard after an Admin dismisses or reopens Feedback, so the badge can
+   * be re-read (#616). */
+  onFeedbackChanged?: () => void;
 }
 
 const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
@@ -936,6 +944,8 @@ export function SettingsView({
   tab,
   onTabChange,
   onUserChange,
+  newFeedbackCount = 0,
+  onFeedbackChanged,
   ...accountProps
 }: SettingsViewProps): React.JSX.Element {
   const [user, setStoredUser] = useState<CurrentUser | null>(null);
@@ -963,12 +973,40 @@ export function SettingsView({
 
   const isAdmin = user?.is_admin === true;
   useEffect(() => {
-    if (tab === "users" && user !== null && !user.is_admin) {
+    if ((tab === "users" || tab === "feedback") && user !== null && !user.is_admin) {
       onTabChange("account", { replace: true });
     }
   }, [tab, user, onTabChange]);
 
-  function tabLink(target: SettingsTab, label: string): React.JSX.Element {
+  // My feedback (#616) is for a User who may send Feedback, and stays for one
+  // whose access was revoked while they still have past items.
+  const canSendFeedback = user?.can_send_feedback === true;
+  const [hasPastFeedback, setHasPastFeedback] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (user === null || canSendFeedback) {
+      return;
+    }
+    let cancelled = false;
+    fetchMyFeedback().then(
+      (page) => {
+        if (!cancelled) setHasPastFeedback(page.items.length > 0);
+      },
+      () => {
+        if (!cancelled) setHasPastFeedback(false);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [user, canSendFeedback]);
+  const showMyFeedback = canSendFeedback || hasPastFeedback === true;
+  useEffect(() => {
+    if (tab === "my-feedback" && user !== null && !canSendFeedback && hasPastFeedback === false) {
+      onTabChange("account", { replace: true });
+    }
+  }, [tab, user, canSendFeedback, hasPastFeedback, onTabChange]);
+
+  function tabLink(target: SettingsTab, label: string, badge = 0): React.JSX.Element {
     return (
       <a
         href={pathForSettingsTab(target)}
@@ -981,6 +1019,7 @@ export function SettingsView({
         }}
       >
         {label}
+        <NewCountBadge count={badge} />
       </a>
     );
   }
@@ -990,12 +1029,18 @@ export function SettingsView({
       <nav aria-label="Settings" className="settings-tabs">
         {tabLink("account", "My account")}
         {tabLink("github", "GitHub")}
+        {showMyFeedback && tabLink("my-feedback", "My feedback")}
         {isAdmin && tabLink("users", "Users")}
+        {isAdmin && tabLink("feedback", "Feedback", newFeedbackCount)}
       </nav>
       {tab === "account" ? (
         <MyAccountPanel {...accountProps} user={user} onUserChange={setUser} />
       ) : tab === "github" ? (
         <GitHubSettingsPanel />
+      ) : tab === "my-feedback" ? (
+        user !== null && <MyFeedbackList />
+      ) : tab === "feedback" ? (
+        isAdmin && <FeedbackInbox onChanged={onFeedbackChanged} />
       ) : (
         isAdmin && user !== null && <UsersPanel currentUser={user} onAccessLost={refreshUser} />
       )}

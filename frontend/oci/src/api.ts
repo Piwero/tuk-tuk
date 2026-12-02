@@ -150,10 +150,10 @@ export function onUnauthorized(listener: UnauthorizedListener): () => void {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...init,
-  });
+  // A multipart body needs the browser's own Content-Type (with its boundary).
+  const headers: HeadersInit =
+    init?.body instanceof FormData ? {} : { "Content-Type": "application/json" };
+  const response = await fetch(`${BASE_URL}${path}`, { headers, ...init });
   if (!response.ok) {
     const body = (await response.json()) as ApiErrorBody;
     if (response.status === 401 && path !== LOGIN_PATH && path !== SETUP_PATH) {
@@ -190,6 +190,9 @@ export interface CurrentUser {
   has_password: boolean;
   /** The Google account the User signs in with, if any (#586). */
   google_email: string | null;
+  /** Whether the User may send Feedback (ADR 0023): effective, so always
+   * true for an Admin. */
+  can_send_feedback: boolean;
 }
 
 /** Who this browser is signed in as — the gate's probe. Reachable while a
@@ -204,6 +207,194 @@ export function fetchCurrentUser(): Promise<CurrentUser> {
  * (422) or `username_taken` / `email_taken` (409). */
 export function updateProfile(fields: { username?: string; email?: string }): Promise<CurrentUser> {
   return request("/api/v1/auth/me", { method: "PATCH", body: JSON.stringify(fields) });
+}
+
+/** What a Feedback is about (ADR 0023). */
+export type FeedbackKind = "bug" | "feature_request";
+
+export interface NewFeedback {
+  kind: FeedbackKind;
+  description: string;
+  /** What the app captured itself, not typed by the User. */
+  context: {
+    app_version: string;
+    route: string;
+    user_agent: string;
+    viewport: { width: number; height: number };
+    client_time: string;
+  };
+}
+
+/** The most screenshots, and the largest, one Feedback takes (#615). */
+export const MAX_SCREENSHOTS = 3;
+export const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
+export const SCREENSHOT_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+/** Sends Feedback (#614), with screenshots (#615) as multipart. Rejects 403
+ * `feedback_not_allowed` without access, 429 `feedback_rate_limited` after
+ * 10 in a rolling 24 hours, and for screenshots 422 `too_many_screenshots` /
+ * `screenshot_type_not_allowed` or 413 `screenshot_too_large`. */
+export function sendFeedback(input: NewFeedback, screenshots: File[] = []): Promise<void> {
+  if (screenshots.length === 0) {
+    return request("/api/v1/feedback", { method: "POST", body: JSON.stringify(input) });
+  }
+  const form = new FormData();
+  form.append("payload", JSON.stringify(input));
+  for (const file of screenshots) form.append("screenshots", file, file.name);
+  return request("/api/v1/feedback", { method: "POST", body: form });
+}
+
+/** An image attached to a Feedback. */
+export interface FeedbackScreenshot {
+  id: number;
+  content_type: string;
+  size: number;
+  /** True once the 90-day retention purge deleted its bytes (#619). */
+  expired: boolean;
+}
+
+/** Where a screenshot is served: only to the reporter and Admins. */
+export function feedbackScreenshotUrl(feedbackId: number, screenshotId: number): string {
+  return `${BASE_URL}/api/v1/feedback/${feedbackId}/screenshots/${screenshotId}`;
+}
+
+/** Where a Feedback stands (ADR 0023). */
+export type FeedbackStatus = "new" | "posted" | "dismissed";
+
+export interface FeedbackReporter {
+  id: number;
+  username: string;
+}
+
+/** One row of the Admin Feedback inbox (#620). */
+export interface InboxFeedback {
+  id: number;
+  kind: FeedbackKind;
+  status: FeedbackStatus;
+  reporter: FeedbackReporter;
+  created_at: string;
+  preview: string;
+  /** Why an Admin dismissed it, if they said (#616). */
+  dismissal_reason: string | null;
+  /** When it was dismissed or posted; null while New. */
+  resolved_at: string | null;
+  /** The GitHub Issue it was posted as (#617); null until Posted. */
+  issue_number: number | null;
+  issue_url: string | null;
+}
+
+/** An inbox item opened: the original description and the captured context. */
+export interface InboxFeedbackDetail extends Omit<InboxFeedback, "preview"> {
+  description: string;
+  context: NewFeedback["context"];
+  screenshots: FeedbackScreenshot[];
+  /** Some screenshot was purged 90 days after Posted or Dismissed (#619). */
+  screenshots_expired: boolean;
+}
+
+/** Every User's Feedback, newest first (Admin only; 403 `admin_required`). */
+export function fetchFeedbackInbox(): Promise<{ items: InboxFeedback[] }> {
+  return request("/api/v1/admin/feedback");
+}
+
+export function fetchFeedbackDetail(id: number): Promise<InboxFeedbackDetail> {
+  return request(`/api/v1/admin/feedback/${id}`);
+}
+
+/** The Admin's draft of the future GitHub issue (#621), apart from the
+ * original. `edited` is false while it is still derived from the original. */
+export interface FeedbackDraft {
+  title: string;
+  body: string;
+  kind: FeedbackKind;
+  edited: boolean;
+}
+
+export function fetchFeedbackDraft(id: number): Promise<FeedbackDraft> {
+  return request(`/api/v1/admin/feedback/${id}/draft`);
+}
+
+/** Saves the draft; the original never changes. Rejects 409
+ * `feedback_locked` once the Feedback is Posted. */
+export function saveFeedbackDraft(
+  id: number,
+  draft: Pick<FeedbackDraft, "title" | "body" | "kind">,
+): Promise<FeedbackDraft> {
+  return request(`/api/v1/admin/feedback/${id}/draft`, {
+    method: "PUT",
+    body: JSON.stringify(draft),
+  });
+}
+
+/** Discards the edits and returns the draft derived from the original. */
+export function resetFeedbackDraft(id: number): Promise<FeedbackDraft> {
+  return request(`/api/v1/admin/feedback/${id}/draft`, { method: "DELETE" });
+}
+
+/** Rewrite with AI (#618): the clicking Admin's own Assistant provider
+ * replaces the draft's title and body; the original never changes. Rejects
+ * 409 `assistant_not_configured` / `feedback_locked`, 502 `assistant_failed`. */
+export function rewriteFeedbackDraft(id: number): Promise<FeedbackDraft> {
+  return request(`/api/v1/admin/feedback/${id}/rewrite`, { method: "POST" });
+}
+
+/** New -> Dismissed with an optional reason the reporter sees (#616). 409
+ * `feedback_not_new` unless it is New. */
+export function dismissFeedback(id: number, reason: string | null): Promise<InboxFeedbackDetail> {
+  return request(`/api/v1/admin/feedback/${id}/dismiss`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+/** Dismissed -> New again (#616). 409 `feedback_not_dismissed` otherwise. */
+export function reopenFeedback(id: number): Promise<InboxFeedbackDetail> {
+  return request(`/api/v1/admin/feedback/${id}/reopen`, { method: "POST" });
+}
+
+/** One of the signed-in User's own items in My Feedback (#616). */
+export interface MyFeedback {
+  id: number;
+  kind: FeedbackKind;
+  status: FeedbackStatus;
+  created_at: string;
+  description: string;
+  dismissal_reason: string | null;
+  resolved_at: string | null;
+  /** The GitHub Issue it was posted as (#617); null until Posted. */
+  issue_number: number | null;
+  issue_url: string | null;
+  /** Its screenshots were purged after 90 days (#619). */
+  screenshots_expired: boolean;
+}
+
+/** The caller's own Feedback, newest first; open even after access is revoked. */
+export function fetchMyFeedback(): Promise<{ items: MyFeedback[] }> {
+  return request("/api/v1/feedback");
+}
+
+/** Where an Admin posts Feedback (#617): `FEEDBACK_GITHUB_REPO`, null when
+ * unset (the Post button is hidden), and whether this Admin holds a GitHub
+ * Token for its owner. */
+export interface FeedbackPosting {
+  repository: string | null;
+  has_token: boolean;
+}
+
+export function fetchFeedbackPosting(): Promise<FeedbackPosting> {
+  return request("/api/v1/admin/feedback/posting");
+}
+
+/** Files the current draft as a GitHub Issue with the Admin's own token and
+ * locks the Feedback as Posted (#617). Rejects with the server's message
+ * (e.g. 403 `github_token_lacks_issues_write`). */
+export function postFeedback(id: number): Promise<InboxFeedbackDetail> {
+  return request(`/api/v1/admin/feedback/${id}/post`, { method: "POST" });
+}
+
+/** How much Feedback is still New: the Admin's badge. */
+export function fetchNewFeedbackCount(): Promise<{ new: number }> {
+  return request("/api/v1/admin/feedback/count");
 }
 
 /** What a token is for (#525): `api` authenticates against the API
@@ -271,6 +462,9 @@ export interface AdminUser {
    * Google account shown by its email. */
   has_password: boolean;
   google_email: string | null;
+  /** The Admin-controlled "Can send Feedback" flag itself (ADR 0023); an
+   * Admin can send whatever it says. */
+  can_send_feedback: boolean;
 }
 
 /** The most accounts one admin users read returns (the backend's cap). */
@@ -302,6 +496,7 @@ export function createAdminUser(input: NewAdminUser): Promise<AdminUser> {
 export interface AdminUserChange {
   is_active?: boolean;
   is_admin?: boolean;
+  can_send_feedback?: boolean;
   /** An Admin's deliberate email reconciliation (#586). It never moves a
    * linked Google sign-in. */
   email?: string;
