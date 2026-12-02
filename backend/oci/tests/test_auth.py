@@ -343,6 +343,7 @@ class TestMe:
             "must_complete_profile": False,
             "has_password": True,
             "google_email": None,
+            "can_send_feedback": True,
         }
 
     def test_is_rejected_without_a_session(self, unauthenticated_client: TestClient) -> None:

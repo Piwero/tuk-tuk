@@ -16,7 +16,7 @@ from app.auth import password_hasher
 from app.current_user import AdminDep, require_admin
 from app.db import Base, SessionDep
 from app.errors import APIError, NotFoundError
-from app.models import ApiToken, Invitation, OwnedMixin, User, UserSettings
+from app.models import ApiToken, Feedback, Invitation, OwnedMixin, User, UserSettings
 from app.ownership import acting_as
 from app.schemas import Page
 from app.users import (
@@ -59,6 +59,8 @@ class AdminUserRead(BaseModel):
     # linked Google account (shown by email), or both.
     has_password: bool
     google_email: str | None
+    # The flag itself (ADR 0023); Admins can always send regardless.
+    can_send_feedback: bool
 
 
 class AdminUserCreate(BaseModel):
@@ -78,6 +80,7 @@ class AdminUserUpdate(BaseModel):
 
     is_active: bool | None = None
     is_admin: bool | None = None
+    can_send_feedback: bool | None = None
     email: str | None = None
 
 
@@ -173,6 +176,8 @@ async def update_account(
 
     if payload.is_admin is not None:
         user.is_admin = payload.is_admin
+    if payload.can_send_feedback is not None:
+        user.can_send_feedback = payload.can_send_feedback
     if payload.is_active is not None:
         user.is_active = payload.is_active
     if disabling:
@@ -244,6 +249,8 @@ async def delete_account(
         for table in reversed(Base.metadata.sorted_tables):
             if table in owned_models:
                 await session.execute(delete(owned_models[table]))
+    # Feedback is not owned (ADR 0023), so the sweep above does not reach it.
+    await session.execute(delete(Feedback).where(Feedback.user_id == user_id))
     await session.execute(delete(UserSettings).where(UserSettings.user_id == user_id))
     await session.execute(delete(User).where(User.id == user_id))
     await session.commit()

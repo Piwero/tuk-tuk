@@ -28,6 +28,10 @@ otherwise left unedited.
 
 Spec: issue #405.
 
+Amended by [0023](0023-feedback-is-triaged-in-app-and-posted-to-github-by-an-admin.md)
+(issue #613): Admins read every User's Feedback, a table outside the row
+filter. Nothing else an Admin can read changes.
+
 Amended by [0021](0021-invite-only-google-sign-in.md) (issue #586): an
 Admin may invite an email address, which is emailed, and accepting creates
 a regular User who may have no password and signs in with Google.

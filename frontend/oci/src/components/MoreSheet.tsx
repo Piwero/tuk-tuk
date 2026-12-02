@@ -30,6 +30,7 @@ interface MoreSheetProps {
   user: CurrentUser | null;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  onSendFeedback: () => void;
   onLogout?: () => void;
   onClose: () => void;
   onSelectSmart: (view: SmartView) => void;
@@ -132,6 +133,14 @@ export function MoreSheet(props: MoreSheetProps): React.JSX.Element {
                   label="Users"
                   selected={props.settingsTab === "users"}
                   onClick={pick(() => props.onSelectSettingsTab("users"))}
+                />
+              )}
+              {props.user.can_send_feedback && (
+                <Row
+                  icon="message-square"
+                  label="Send feedback"
+                  selected={false}
+                  onClick={pick(props.onSendFeedback)}
                 />
               )}
               <button

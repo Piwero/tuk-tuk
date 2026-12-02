@@ -40,12 +40,14 @@ export function UserMenu({
   onSelectTab,
   darkMode,
   onToggleDarkMode,
+  onSendFeedback,
   onLogout,
 }: {
   user: CurrentUser;
   onSelectTab: (tab: SettingsTab) => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  onSendFeedback: () => void;
   /** Absent only when App is rendered without the gate (its tests). */
   onLogout?: () => void;
 }): React.JSX.Element {
@@ -100,6 +102,19 @@ export function UserMenu({
               >
                 <Icon name="users" size={16} />
                 Users
+              </button>
+            </li>
+          )}
+          {user.can_send_feedback && (
+            <li role="none">
+              <button
+                type="button"
+                role="menuitem"
+                className="btn-quiet"
+                onClick={pick(onSendFeedback)}
+              >
+                <Icon name="message-square" size={16} />
+                Send feedback
               </button>
             </li>
           )}

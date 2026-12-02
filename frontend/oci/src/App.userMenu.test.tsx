@@ -124,7 +124,11 @@ describe("User menu", () => {
     await user.keyboard("{ArrowDown}");
     expect(item("Users")).toHaveFocus();
     await user.keyboard("{ArrowDown}");
+    expect(item("Send feedback")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
     expect(item("Dark mode")).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(item("Send feedback")).toHaveFocus();
     await user.keyboard("{ArrowUp}");
     expect(item("Users")).toHaveFocus();
     await user.keyboard("{ArrowUp}{ArrowUp}");

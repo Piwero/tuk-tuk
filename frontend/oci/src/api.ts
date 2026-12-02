@@ -190,6 +190,9 @@ export interface CurrentUser {
   has_password: boolean;
   /** The Google account the User signs in with, if any (#586). */
   google_email: string | null;
+  /** Whether the User may send Feedback (ADR 0023): effective, so always
+   * true for an Admin. */
+  can_send_feedback: boolean;
 }
 
 /** Who this browser is signed in as — the gate's probe. Reachable while a
@@ -204,6 +207,28 @@ export function fetchCurrentUser(): Promise<CurrentUser> {
  * (422) or `username_taken` / `email_taken` (409). */
 export function updateProfile(fields: { username?: string; email?: string }): Promise<CurrentUser> {
   return request("/api/v1/auth/me", { method: "PATCH", body: JSON.stringify(fields) });
+}
+
+/** What a Feedback is about (ADR 0023). */
+export type FeedbackKind = "bug" | "feature_request";
+
+export interface NewFeedback {
+  kind: FeedbackKind;
+  description: string;
+  /** What the app captured itself, not typed by the User. */
+  context: {
+    app_version: string;
+    route: string;
+    user_agent: string;
+    viewport: { width: number; height: number };
+    client_time: string;
+  };
+}
+
+/** Sends Feedback (#614). Rejects 403 `feedback_not_allowed` without access
+ * and 429 `feedback_rate_limited` after 10 in a rolling 24 hours. */
+export function sendFeedback(input: NewFeedback): Promise<void> {
+  return request("/api/v1/feedback", { method: "POST", body: JSON.stringify(input) });
 }
 
 /** What a token is for (#525): `api` authenticates against the API
@@ -271,6 +296,9 @@ export interface AdminUser {
    * Google account shown by its email. */
   has_password: boolean;
   google_email: string | null;
+  /** The Admin-controlled "Can send Feedback" flag itself (ADR 0023); an
+   * Admin can send whatever it says. */
+  can_send_feedback: boolean;
 }
 
 /** The most accounts one admin users read returns (the backend's cap). */
@@ -302,6 +330,7 @@ export function createAdminUser(input: NewAdminUser): Promise<AdminUser> {
 export interface AdminUserChange {
   is_active?: boolean;
   is_admin?: boolean;
+  can_send_feedback?: boolean;
   /** An Admin's deliberate email reconciliation (#586). It never moves a
    * linked Google sign-in. */
   email?: string;

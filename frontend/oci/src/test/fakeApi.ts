@@ -547,6 +547,26 @@ export interface FakeUser {
   /** The Google account this User signs in with (#586), if any. A User
    * admitted by invitation has `password: ""`: none at all. */
   google_email?: string | null;
+  /** The Admin-controlled "Can send Feedback" flag (ADR 0023); off when
+   * absent. Admins can always send. */
+  can_send_feedback?: boolean;
+}
+
+/** A Feedback as sent (ADR 0023, #614). */
+export interface FakeFeedback {
+  id: number;
+  user_id: number;
+  kind: "bug" | "feature_request";
+  description: string;
+  status: "new";
+  created_at: string;
+  context: {
+    app_version: string;
+    route: string;
+    user_agent: string;
+    viewport: { width: number; height: number };
+    client_time: string;
+  };
 }
 
 /** An invitation (#586), as the admin invitations API keeps it. The fake
@@ -604,6 +624,9 @@ export interface FakeApiState {
    * /setup creates the first Admin. Mutate a user directly to simulate an
    * admin disabling them or setting a forced step. */
   users: FakeUser[];
+  /** Feedback sent through POST /feedback (#614), as the backend stores it. Seed
+   * ten recent ones for a User to reach the rate limit. */
+  feedback: FakeFeedback[];
   /** Whose session the cookie carries while `loggedIn`. */
   sessionUserId: number;
   /** Every user's API tokens (#413), revoked ones included. */
@@ -903,6 +926,7 @@ function currentUserRecord(account: FakeUser): Record<string, unknown> {
     password_changed_at: account.password_changed_at,
     has_password: account.password !== "",
     google_email: account.google_email ?? null,
+    can_send_feedback: account.is_admin || account.can_send_feedback === true,
   };
 }
 
@@ -921,6 +945,7 @@ function adminUserRecord(account: FakeUser): Record<string, unknown> {
     last_active_at: account.last_active_at,
     has_password: account.password !== "",
     google_email: account.google_email ?? null,
+    can_send_feedback: account.can_send_feedback === true,
   };
 }
 
@@ -1448,6 +1473,7 @@ export function installFakeApi({
   timers = [],
   loggedIn = true,
   users = [FAKE_ADMIN],
+  feedback = [],
   sessionUserId,
   apiTokens = [],
   googleConfigured = false,
@@ -1524,6 +1550,7 @@ export function installFakeApi({
   /** The instance's accounts; `[]` starts on a fresh install that needs
    * setup. Defaults to FAKE_ADMIN alone. */
   users?: FakeUser[];
+  feedback?: FakeFeedback[];
   /** Whose session `loggedIn` starts with; defaults to the first user. */
   sessionUserId?: number;
   /** API tokens of any user (#413); see `fakeApiToken`. */
@@ -1671,6 +1698,7 @@ export function installFakeApi({
     writeGate: null,
     loggedIn,
     users: users.map((account) => ({ ...account })),
+    feedback: feedback.map((item) => ({ ...item })),
     sessionUserId: sessionUserId ?? users[0]?.id ?? 0,
     apiTokens: apiTokens.map((token) => ({ ...token })),
     googleConfigured,
@@ -2398,7 +2426,12 @@ export function installFakeApi({
       if (target === undefined) {
         return notFound(`User ${match[1]} not found`);
       }
-      const input = body as { is_active?: boolean; is_admin?: boolean; email?: string };
+      const input = body as {
+        is_active?: boolean;
+        is_admin?: boolean;
+        can_send_feedback?: boolean;
+        email?: string;
+      };
       if (input.email !== undefined) {
         const email = input.email.trim();
         if (!EMAIL_PATTERN.test(email)) {
@@ -2435,6 +2468,9 @@ export function installFakeApi({
       }
       if (input.is_admin !== undefined) {
         target.is_admin = input.is_admin;
+      }
+      if (input.can_send_feedback !== undefined) {
+        target.can_send_feedback = input.can_send_feedback;
       }
       return json(adminUserRecord(target));
     }
@@ -2798,6 +2834,40 @@ export function installFakeApi({
         account.email = email;
       }
       return json(currentUserRecord(account));
+    }
+    if (method === "POST" && url.pathname === "/api/v1/feedback") {
+      const sender = sessionUser() as FakeUser;
+      if (!sender.is_admin && sender.can_send_feedback !== true) {
+        return json(
+          { error: { code: "feedback_not_allowed", message: "Sending feedback is not enabled" } },
+          403,
+        );
+      }
+      const sent = body as Omit<FakeFeedback, "id" | "user_id" | "status" | "created_at">;
+      const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+      const recent = state.feedback.filter(
+        (item) => item.user_id === sender.id && Date.parse(item.created_at) > dayAgo,
+      );
+      if (recent.length >= 10) {
+        return json(
+          { error: { code: "feedback_rate_limited", message: "Too much feedback today" } },
+          429,
+        );
+      }
+      const stored: FakeFeedback = {
+        id: state.feedback.length + 1,
+        user_id: sender.id,
+        status: "new",
+        created_at: new Date().toISOString(),
+        kind: sent.kind,
+        description: sent.description,
+        context: sent.context,
+      };
+      state.feedback.push(stored);
+      return json(
+        { id: stored.id, kind: stored.kind, status: stored.status, created_at: stored.created_at },
+        201,
+      );
     }
     if (
       url.pathname === "/api/v1/auth/me/tokens" ||

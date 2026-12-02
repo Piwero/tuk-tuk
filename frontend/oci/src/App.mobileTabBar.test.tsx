@@ -231,7 +231,7 @@ describe("More sheet (issue #462)", () => {
     expect(within(account).getByText("Admin")).toBeInTheDocument();
     expect(within(account).getByText("rafa@example.org")).toBeInTheDocument();
     const entries = Array.from(account.querySelectorAll("button"), (entry) => entry.textContent);
-    expect(entries).toEqual(["My account", "Users", "Dark mode", "Log out"]);
+    expect(entries).toEqual(["My account", "Users", "Send feedback", "Dark mode", "Log out"]);
     // It heads the sheet, above the other destinations.
     expect(
       account.compareDocumentPosition(

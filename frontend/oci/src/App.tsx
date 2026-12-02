@@ -106,6 +106,7 @@ import { SearchView, type SearchState } from "./components/SearchView";
 import { SettingsView } from "./components/SettingsView";
 import { ShortcutHints, ShortcutsProvider } from "./components/ShortcutLayer";
 import { Sidebar } from "./components/Sidebar";
+import { FeedbackDialog } from "./components/FeedbackDialog";
 import { UserMenu } from "./components/UserMenu";
 import { DayRail } from "./components/DayRail";
 import { FocusCard } from "./components/FocusCard";
@@ -364,6 +365,7 @@ export function App({
   const [occurrences, setOccurrences] = useState<CompletedOccurrence[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   // The last Task-saved confirmation (#544), written into a live region that
   // is always mounted. `count` remounts the text so saving twice to the same
   // List is announced twice.
@@ -1660,6 +1662,7 @@ export function App({
                         onSelectTab={(tab) => switchView({ kind: "settings", tab })}
                         darkMode={resolveThemePreference(themePreference) === "dark"}
                         onToggleDarkMode={toggleTheme}
+                        onSendFeedback={() => setFeedbackOpen(true)}
                         onLogout={onLogout}
                       />
                     )}
@@ -1751,6 +1754,7 @@ export function App({
                     </>
                   )}
                 </div>
+                {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} />}
                 {quickAddOpen && (
                   <Modal title="Quick add" onClose={() => setQuickAddOpen(false)}>
                     <QuickAddDialog
@@ -1987,6 +1991,7 @@ export function App({
                 user={currentUser}
                 darkMode={resolveThemePreference(themePreference) === "dark"}
                 onToggleDarkMode={toggleTheme}
+                onSendFeedback={() => setFeedbackOpen(true)}
                 onLogout={onLogout}
                 onClose={closeMore}
                 onSelectSmart={(smart) => switchView({ kind: "smart", view: smart })}

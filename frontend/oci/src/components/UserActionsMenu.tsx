@@ -107,6 +107,11 @@ export function UserActionsMenu({
                 blocked: isLastAdmin,
               })
             : item("Make admin", "shield", () => onChange({ is_admin: true }))}
+          {account.can_send_feedback
+            ? item("Stop allowing feedback", "message-square", () =>
+                onChange({ can_send_feedback: false }),
+              )
+            : item("Allow feedback", "message-square", () => onChange({ can_send_feedback: true }))}
           <li role="separator" className="users-actions-separator" />
           {account.is_active
             ? item("Disable user", "ban", () => setConfirmingDisable(true), {

@@ -85,7 +85,8 @@
   .users-cell-role {
     color: var(--text-secondary);
   }
-  .users-cell-active {
+  .users-cell-active,
+  .users-cell-feedback {
     color: var(--text-secondary);
     white-space: nowrap;
   }
@@ -293,7 +294,8 @@
       grid-template-columns: auto auto 1fr auto;
       grid-template-areas:
         "user user user actions"
-        "role status active active";
+        "role status active active"
+        "feedback feedback feedback feedback";
       align-items: center;
       column-gap: var(--space-3);
       row-gap: var(--space-2);
@@ -325,6 +327,14 @@
       grid-area: active;
       font-size: var(--text-sm);
       text-align: right;
+    }
+    .users-row > .users-cell-feedback {
+      grid-area: feedback;
+      padding-left: calc(32px + var(--space-3));
+      font-size: var(--text-sm);
+    }
+    .users-row > .users-cell-feedback::before {
+      content: "Feedback: ";
     }
     .users-row > .users-cell-actions {
       grid-area: actions;

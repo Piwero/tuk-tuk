@@ -65,6 +65,9 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(CITEXT, unique=True, default=None)
     password_hash: Mapped[str | None] = mapped_column(Text, default=None)
     is_admin: Mapped[bool] = mapped_column(default=False)
+    # Set by Admins only (ADR 0023): not part of the User's own settings.
+    # Admins can always send, whatever it says: see `may_send_feedback`.
+    can_send_feedback: Mapped[bool] = mapped_column(default=False)
     is_active: Mapped[bool] = mapped_column(default=True)
     session_epoch: Mapped[int] = mapped_column(default=0)
     must_change_password: Mapped[bool] = mapped_column(default=False)
@@ -94,6 +97,10 @@ class User(Base):
     )
 
     @property
+    def may_send_feedback(self) -> bool:
+        return self.is_admin or self.can_send_feedback
+
+    @property
     def has_password(self) -> bool:
         """Whether the User can sign in with a password at all: not, when
         admitted by invitation and signing in with Google only."""
@@ -102,6 +109,33 @@ class User(Base):
     def link_google(self, subject: str | None, email: str | None, now: datetime | None) -> None:
         """Sets (or, all None, removes) the Google login identity."""
         self.google_subject, self.google_email, self.google_linked_at = subject, email, now
+
+
+class Feedback(Base):
+    """A User's report of a bug or wish for a feature, for the Admins to
+    triage (ADR 0023, issue #614). New until an Admin posts or dismisses it.
+
+    Deliberately NOT an `OwnedMixin` model: Admins read every User's
+    Feedback (ADR 0023 amends ADR 0018), which the central owner filter
+    would hide. The reporter is the plain `user_id` column, and any query
+    for a User's own Feedback must filter on it explicitly.
+    """
+
+    __tablename__ = "feedback"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # "bug" | "feature_request"
+    description: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="new")  # new|posted|dismissed
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Context captured by the client when sending.
+    app_version: Mapped[str] = mapped_column(String(64))
+    route: Mapped[str] = mapped_column(String(512))
+    user_agent: Mapped[str] = mapped_column(String(512))
+    viewport_width: Mapped[int]
+    viewport_height: Mapped[int]
+    client_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Invitation(Base):
