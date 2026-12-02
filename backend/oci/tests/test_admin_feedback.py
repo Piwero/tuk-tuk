@@ -100,3 +100,112 @@ class TestTheDetail:
 
     def test_an_unknown_id_is_404(self, client: TestClient) -> None:
         assert client.get(f"{INBOX}/999").status_code == 404
+
+
+DRAFT_ENDPOINTS = [
+    ("GET", f"{INBOX}/1/draft"),
+    ("PUT", f"{INBOX}/1/draft"),
+    ("DELETE", f"{INBOX}/1/draft"),
+]
+EDITED = {"title": "Timer freezes on resume", "body": "Steps:\n1. Start", "kind": "feature_request"}
+
+
+class TestDraftAccess:
+    @pytest.mark.parametrize(("method", "path"), DRAFT_ENDPOINTS)
+    def test_non_admins_are_refused(self, client: TestClient, method: str, path: str) -> None:
+        bea_id, bea = member_client(client)
+        allow(client, bea_id)
+        bea.post(FEEDBACK, json=SUBMISSION)
+
+        response = bea.request(method, path, json=EDITED if method == "PUT" else None)
+
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "admin_required"
+
+
+class TestTheDraft:
+    def test_starts_from_the_original(self, client: TestClient) -> None:
+        client.post(
+            FEEDBACK, json=SUBMISSION | {"description": "Timer froze\nafter resume, twice."}
+        )
+
+        draft = client.get(f"{INBOX}/1/draft").json()
+
+        assert draft == {
+            "title": "Timer froze",
+            "body": "Timer froze\nafter resume, twice.",
+            "kind": "bug",
+            "edited": False,
+        }
+
+    def test_a_long_first_line_is_cut_to_a_title(self, client: TestClient) -> None:
+        client.post(FEEDBACK, json=SUBMISSION | {"description": "x" * 400})
+
+        title = client.get(f"{INBOX}/1/draft").json()["title"]
+
+        assert 0 < len(title) <= 256
+
+    def test_saving_survives_a_reload_and_leaves_the_original(self, client: TestClient) -> None:
+        client.post(FEEDBACK, json=SUBMISSION)
+
+        saved = client.put(f"{INBOX}/1/draft", json=EDITED)
+
+        assert saved.status_code == 200
+        assert saved.json() == EDITED | {"edited": True}
+        assert client.get(f"{INBOX}/1/draft").json() == EDITED | {"edited": True}
+        detail = client.get(f"{INBOX}/1").json()
+        assert detail["description"] == "The timer froze."
+        assert detail["kind"] == "bug"
+
+    def test_reset_restores_the_original(self, client: TestClient) -> None:
+        client.post(FEEDBACK, json=SUBMISSION)
+        client.put(f"{INBOX}/1/draft", json=EDITED)
+
+        reset = client.delete(f"{INBOX}/1/draft")
+
+        assert reset.status_code == 200
+        original = {
+            "title": "The timer froze.",
+            "body": "The timer froze.",
+            "kind": "bug",
+            "edited": False,
+        }
+        assert reset.json() == original
+        assert client.get(f"{INBOX}/1/draft").json() == original
+
+    def test_another_admin_sees_the_saved_draft(self, client: TestClient) -> None:
+        bea_id, _ = member_client(client)
+        client.post(FEEDBACK, json=SUBMISSION)
+        client.patch(f"{USERS}/{bea_id}", json={"is_admin": True})
+        client.put(f"{INBOX}/1/draft", json=EDITED)
+        second_admin = TestClient(client.app)
+        log_in(second_admin, "bea", PASSWORD)
+
+        assert second_admin.get(f"{INBOX}/1/draft").json()["title"] == EDITED["title"]
+
+    @pytest.mark.parametrize(
+        "change",
+        [{"title": "  "}, {"title": "t" * 257}, {"kind": "chore"}, {"body": None}],
+    )
+    def test_rejects_an_invalid_draft(self, client: TestClient, change: dict[str, object]) -> None:
+        client.post(FEEDBACK, json=SUBMISSION)
+
+        assert client.put(f"{INBOX}/1/draft", json=EDITED | change).status_code == 422
+
+    def test_an_unknown_id_is_404(self, client: TestClient) -> None:
+        assert client.get(f"{INBOX}/999/draft").status_code == 404
+        assert client.put(f"{INBOX}/999/draft", json=EDITED).status_code == 404
+        assert client.delete(f"{INBOX}/999/draft").status_code == 404
+
+    def test_a_posted_feedback_is_locked(self, client: TestClient, database_url: str) -> None:
+        client.post(FEEDBACK, json=SUBMISSION)
+        client.put(f"{INBOX}/1/draft", json=EDITED)
+        run_sql(database_url, "UPDATE feedback SET status = 'posted' WHERE id = 1")
+
+        for response in (
+            client.put(f"{INBOX}/1/draft", json=EDITED | {"title": "Other"}),
+            client.delete(f"{INBOX}/1/draft"),
+        ):
+            assert response.status_code == 409
+            assert response.json()["error"]["code"] == "feedback_locked"
+        assert client.get(f"{INBOX}/1/draft").json()["title"] == EDITED["title"]

@@ -136,6 +136,13 @@ class Feedback(Base):
     viewport_width: Mapped[int]
     viewport_height: Mapped[int]
     client_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # The Admin's draft of the future GitHub issue (#621), kept apart from
+    # the original. All three are NULL until an Admin saves one: the draft
+    # then reads as derived from the original, and "reset" sets them back
+    # to NULL. Saved together, so they are all NULL or all set.
+    draft_title: Mapped[str | None] = mapped_column(String(256), default=None)
+    draft_body: Mapped[str | None] = mapped_column(Text, default=None)
+    draft_kind: Mapped[str | None] = mapped_column(String(16), default=None)
 
 
 class Invitation(Base):

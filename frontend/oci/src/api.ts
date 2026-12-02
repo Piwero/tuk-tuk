@@ -264,6 +264,36 @@ export function fetchFeedbackDetail(id: number): Promise<InboxFeedbackDetail> {
   return request(`/api/v1/admin/feedback/${id}`);
 }
 
+/** The Admin's draft of the future GitHub issue (#621), apart from the
+ * original. `edited` is false while it is still derived from the original. */
+export interface FeedbackDraft {
+  title: string;
+  body: string;
+  kind: FeedbackKind;
+  edited: boolean;
+}
+
+export function fetchFeedbackDraft(id: number): Promise<FeedbackDraft> {
+  return request(`/api/v1/admin/feedback/${id}/draft`);
+}
+
+/** Saves the draft; the original never changes. Rejects 409
+ * `feedback_locked` once the Feedback is Posted. */
+export function saveFeedbackDraft(
+  id: number,
+  draft: Pick<FeedbackDraft, "title" | "body" | "kind">,
+): Promise<FeedbackDraft> {
+  return request(`/api/v1/admin/feedback/${id}/draft`, {
+    method: "PUT",
+    body: JSON.stringify(draft),
+  });
+}
+
+/** Discards the edits and returns the draft derived from the original. */
+export function resetFeedbackDraft(id: number): Promise<FeedbackDraft> {
+  return request(`/api/v1/admin/feedback/${id}/draft`, { method: "DELETE" });
+}
+
 /** How much Feedback is still New: the Admin's badge. */
 export function fetchNewFeedbackCount(): Promise<{ new: number }> {
   return request("/api/v1/admin/feedback/count");
