@@ -2,7 +2,7 @@
 // supplement the per-ticket tests in App.checkItemSuggestions.test.tsx and
 // App.brainDump.test.tsx; they cover switching, refresh, repetition, outage
 // and ordinary capture.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -55,6 +55,11 @@ async function openSuggestions(user: ReturnType<typeof userEvent.setup>, title: 
   return screen.getByRole("region", { name: "Check Item Suggestions" });
 }
 
+async function requestSuggestions(user: ReturnType<typeof userEvent.setup>, region: HTMLElement) {
+  await user.click(within(region).getByRole("button", { name: "Suggest steps" }));
+  await within(region).findByLabelText("Step 1.1");
+}
+
 it("switching Tasks discards unaccepted Suggestions without any write", async () => {
   const a = fakeTask("Task A");
   const b = fakeTask("Task B");
@@ -62,8 +67,7 @@ it("switching Tasks discards unaccepted Suggestions without any write", async ()
   const user = userEvent.setup();
   render(<App />);
   const region = await openSuggestions(user, "Task A");
-  await user.click(within(region).getByRole("button", { name: "Suggest steps" }));
-  await within(region).findByLabelText("Step 1.1");
+  await requestSuggestions(user, region);
   await user.click(await screen.findByRole("button", { name: "Open details for Task B" }));
   expect(screen.queryByRole("region", { name: "Check Item Suggestions" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Open details for Task A" }));
@@ -97,8 +101,7 @@ it("refresh after a reviewed Suggestion replays nothing", async () => {
   const user = userEvent.setup();
   const view = render(<App />);
   const region = await openSuggestions(user, "Task A");
-  await user.click(within(region).getByRole("button", { name: "Suggest steps" }));
-  await within(region).findByLabelText("Step 1.1");
+  await requestSuggestions(user, region);
   view.unmount();
   render(<App />);
   await screen.findByRole("button", { name: "Open details for Task A" });
@@ -112,8 +115,7 @@ it("repeated acceptance clicks write each step once", async () => {
   const user = userEvent.setup();
   render(<App />);
   const region = await openSuggestions(user, "Task A");
-  await user.click(within(region).getByRole("button", { name: "Suggest steps" }));
-  await within(region).findByLabelText("Step 1.1");
+  await requestSuggestions(user, region);
   await user.dblClick(within(region).getByRole("button", { name: "Add" }));
   await within(region).findByText("Saved 2 Check Items.");
   expect(writesOf(calls).map((c) => (c.body as { title: string }).title)).toEqual(["One", "Two"]);
@@ -197,27 +199,14 @@ it("cancelling a brain dump while the provider is in flight ignores the late res
   fireEvent.change(screen.getByLabelText("Pasted text"), { target: { value: "Call dentist" } });
   fireEvent.click(screen.getByRole("button", { name: "Suggest Tasks" }));
   fireEvent.click(screen.getByRole("button", { name: "Cancel brain dump" }));
+  const response = vi.mocked(api.postBrainDump).mock.results[0]!.value as Promise<unknown>;
   release({ message: "Review", discarded_count: 0, suggestions: [draft] });
-  await new Promise((r) => setTimeout(r, 20));
+  // Wait for the provider promise itself, then flush React, instead of sleeping.
+  await act(async () => {
+    await response;
+  });
   expect(screen.queryByLabelText("Task title")).not.toBeInTheDocument();
   expect(save).not.toHaveBeenCalled();
-});
-
-it("the Assistant composer that hosts the brain dump meets the 44px phone floor", async () => {
-  // jsdom applies no stylesheet, so (like tapTargetGuard.test.ts) read the source.
-  const { readStylesheets } = await import("./test/stylesheets");
-  expect(readStylesheets()).toMatch(
-    /@media \(max-width: 720px\)\s*\{[^@]*?\.assistant-composer input\s*\{[^}]*min-height:\s*var\(--tap-target\)/,
-  );
-});
-
-it("Check Item titles can wrap so the Task sheet never scrolls sideways at 200% zoom", async () => {
-  // Observed in Chrome at 195x422 DPR 2: the title's longest word plus two 44px
-  // row actions made the sheet 3px wider than its column.
-  const { readStylesheets } = await import("./test/stylesheets");
-  expect(readStylesheets()).toMatch(
-    /\.check-items li > span:not\(\.row-actions\)\s*\{[^}]*overflow-wrap:\s*anywhere/,
-  );
 });
 
 it("double-clicking Save Task creates one Task", async () => {

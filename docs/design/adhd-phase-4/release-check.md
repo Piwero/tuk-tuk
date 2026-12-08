@@ -6,10 +6,17 @@ This page records what was actually observed in a real browser, what failed,
 and what nobody has checked yet. It is not an accessibility certification, and
 it does not say the #536 release gate is met: see **Gate status**.
 
-**Checked on 2026-11-26** against commit `837e701` plus the small fixes listed
-under **Fixes made during the check** (committed as `f4f27b3` after the check).
+**Two runs are recorded here, each labelled by date.** The first was on
+2026-11-26 against commit `837e701` plus the small fixes listed under
+**Failures found and fixed during the check** (committed as `f4f27b3` after the
+check). The second, on 2026-12-08, re-checked `spec/536-assisted-start-gate`
+at base `589bc5c`; see **Re-check**. Anything not re-observed on 2026-12-08 is
+marked "carried over".
 
-## Environment
+## Environment (2026-11-26 run)
+
+The 2026-12-08 environment, including its different Chrome and `agent-browser`
+versions, is stated in **Re-check**.
 
 - Stack: `docker compose` (project `tuktuk-verify574`, ports `15974` frontend,
   `18974` backend, `55574` Postgres, all bound to `127.0.0.1`). Backend dev image
@@ -24,7 +31,7 @@ under **Fixes made during the check** (committed as `f4f27b3` after the check).
 /models` and a small control endpoint to script canned responses and read the
   request bodies it received. It never forwards anywhere. The Assistant was
   configured to it through `PUT /api/v1/assistant/config`.
-- Browser: **Chrome for Testing 159.0.8154.6, headless**, on Ubuntu 24.04.4 LTS
+- Browser (2026-11-26): **Chrome for Testing 159.0.8154.6, headless**, on Ubuntu 24.04.4 LTS
   (Linux 6.8.0-151), driven by `agent-browser` 0.27.0. It ran with
   `--no-sandbox`, because AppArmor on this host blocks the user-namespace
   sandbox. The only page loaded was the local app. Phone results are
@@ -68,54 +75,55 @@ but it means mouse-pointer use was **not** exercised below the fold.
 
 ## Gate status
 
-**Not met.** Both observed zoom failures were fixed and rechecked in the
-follow-up below, but required checks remain unverified. See **Zoom follow-up**
-and **Unverified**. #575 (human evaluation) has not been run and is a separate gate.
+**Verdict: not passed.** Observed browser checks on the new surfaces did not
+fail on the 2026-12-08 re-check, but "no observed failure" is not a pass: the
+checks listed under **Unverified** have not been run, and the findings under
+**Open findings requiring an owner decision** have no disposition yet. The two
+zoom failures from 2026-11-26 and two more layout defects from 2026-12-08 were
+fixed and re-measured; the in-flight cancel and Back gaps were closed on
+2026-12-08. #575 (human evaluation) has not been run and is a separate gate.
 
-Update 2026-12-08: the re-check on `spec/536-assisted-start-gate` found and fixed
-two more layout defects and closed the in-flight cancel and Back gaps. Verdict
-is unchanged: **not passed**. No Required observed check is failing, but
-screen-reader, real-device, true text-zoom, light theme, A/B in browser and
-unconfigured-Assistant checks are unverified, and unverified is not a pass.
+## Observed passes (2026-11-26 run)
 
-## Observed passes
+Each row was seen in the browser on 2026-11-26 unless the "Evidence" column
+says otherwise. **Rows are carried over, not re-observed on 2026-12-08**, except
+where the 2026-12-08 table under **Re-check** repeats them. Scope is limited to
+what the Evidence column shows.
 
-Each row was seen in the browser unless the "Evidence" column says otherwise.
-
-| #   | Check (ticket criterion)                                                                                                      | Result | Evidence                                                                                                                                                                                                                                                           |
-| --- | ----------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | Assistant unconfigured: no "Suggest Check Items", no Assistant route; manual Check Item POST still works                      | Pass   | Task detail showed only "Add a check item"; `/assistant` redirected to `/today`; one `POST /tasks/1/check-items` 201                                                                                                                                               |
-| 2   | Disclosure before first send, Check Items: selected Task, limited context, model, host, local/cloud, "Not saved" and refresh  | Pass   | Panel text read: "Only this Task title, description, existing Check Items and your instruction are sent. No other Tasks, preferences or conversation." / "fake-model · 127.0.0.1 · Local processing" / "Not saved until accepted…"                                 |
-| 3   | Opening the panel makes no provider call; no health check or background inference                                             | Pass   | Provider request log empty after opening the panel and after opening the brain-dump panel                                                                                                                                                                          |
-| 4   | Contextual payload is narrow                                                                                                  | Pass   | Provider received one request: `system` + `user` messages, no `tools`. The user message held only the Task id, title, description, existing Check Item titles and instruction. A second Task, `PRIVATE-PREFS` and "quarterly" were absent                          |
-| 5   | Brain-dump payload is narrow                                                                                                  | Pass   | Provider received `system` + `user` only, no `tools`; the user content was exactly the pasted text; no Task titles from the DB                                                                                                                                     |
-| 6   | Brain-dump disclosure before send: provider, local/cloud, what is sent, ephemerality and refresh loss, manual Quick-Add stays | Pass   | Panel text read before any request; provider log empty                                                                                                                                                                                                             |
-| 7   | Ordinary Enter in the textarea does not send a brain dump                                                                     | Pass   | Enter in `#brain-dump-input`: provider log still empty                                                                                                                                                                                                             |
-| 8   | No writes before acceptance (Check Items and brain dump)                                                                      | Pass   | After generating 3 suggestions and 3 drafts, `GET /tasks` and `/tasks/1` were unchanged. Discard and Cancel produced no POST                                                                                                                                       |
-| 9   | Duplicate title is identified and blocks Add until the user edits or opts in                                                  | Pass   | "Find passport" matched an existing item: "Exact duplicate title. Keep duplicates deliberately" appeared, Add was disabled; editing the title cleared the gate; toggling the checkbox with Space enabled Add                                                       |
-| 10  | Edit before accept                                                                                                            | Pass   | Edited Step 1.1 to "Find passport and visa"; that exact title was saved                                                                                                                                                                                            |
-| 11  | Partial group save with lost response after commit is honest                                                                  | Pass   | Browser fetch wrapper let the 2nd POST commit and threw before the response. UI: "1 confirmed saved. Remaining outcome unknown; retry safely with the same titles…", "Retry Add"; server held 2 new items                                                          |
-| 12  | Retry sends only unconfirmed steps with their original request ids, and creates no duplicate                                  | Pass   | Retry bodies: step 2 re-sent with the same `request_id`, step 3 with its own; confirmed step 1 not re-sent. Final server titles: 3, no duplicates. UI: "Saved 3 Check Items."                                                                                      |
-| 13  | Brain-dump lost response after commit, then retry with the same id                                                            | Pass   | First save's response was dropped; row said "Save outcome unknown. Retry safely…" and the Task existed server-side. "Retry Save" re-sent the same `create_request_id`; still one Task; row read "Task saved." with no save control                                 |
-| 14  | Eight concurrent POSTs sharing one request id create one row                                                                  | Pass   | `race_check.py`: Check Item and Task each returned eight `201`s and exactly one row (HTTP, not browser)                                                                                                                                                            |
-| 15  | Ambiguous/explicit dates: Save disabled until reviewed; "No date" commits no date                                             | Pass   | Draft with proposed `2026-12-03` showed "Not a deadline until you choose a date below"; Save disabled; after No date the saved Task had `due_date: null`                                                                                                           |
-| 16  | Provider failure: honest copy, text preserved, manual fallback                                                                | Pass   | Brain dump (provider 500): "Assistant unavailable. Your text is unchanged; use manual Task creation.", text and "Original text" kept. Check Items: "Assistant unavailable. Task unchanged. Add Check Items manually below."                                        |
-| 17  | Ordinary capture works during provider outage and calls no provider                                                           | Pass   | Provider returning 500; Quick-Add Enter produced one `POST /tasks` 201 and zero provider requests                                                                                                                                                                  |
-| 18  | Invalid output cannot become a write                                                                                          | Pass   | Check Items: foreign task id (Task 3) and over-count output both returned 503, Task 3 unchanged (HTTP). Brain dump: output with an invented List, Tag and priority returned "Couldn't prepare valid drafts… no Tasks were saved."                                  |
-| 19  | Oversized input is refused, not truncated                                                                                     | Pass   | 12,001 characters: Suggest Tasks disabled, `role=alert` "Text exceeds 12,000 characters… nothing has been truncated."                                                                                                                                              |
-| 20  | Refresh loses unaccepted work and replays nothing                                                                             | Pass   | Reload with an unsaved draft: panel closed, no POST in the network log, Task count unchanged                                                                                                                                                                       |
-| 21  | Task switch discards unaccepted Suggestions                                                                                   | Pass   | Opened Task 2 after generating Task 1 suggestions: no steps shown, no POST, both Tasks unchanged                                                                                                                                                                   |
-| 22  | Error association and once-only announcement (brain dump)                                                                     | Pass   | Textarea `aria-describedby="brain-dump-help brain-dump-error"`; `#brain-dump-error` is `role=alert`; save outcomes are in one `role=status` per row. Not run with a screen reader                                                                                  |
-| 23  | External link disclosure and safety (static)                                                                                  | Pass   | Entry text states external service, no Task details sent, nothing booked, non-video alternative and continue alone. Link is `https://www.focusmate.com/`, no query, `rel="noopener noreferrer"`, `referrerpolicy="no-referrer"`                                    |
-| 24  | No service request before deliberate activation                                                                               | Pass   | Network log with the entry open showed no request to focusmate.com and no non-GET to the app                                                                                                                                                                       |
-| 25  | Keyboard-only: Tab order, Enter/Space, Escape                                                                                 | Pass   | Statistics → summary → link in order; summary opened with Enter; Escape in the Check Item panel closed it; Cancel brain dump closed it                                                                                                                             |
-| 26  | Focus returns to the opener on dismiss                                                                                        | Pass   | Check Items: Escape returned focus to "Suggest Check Items" (Task detail stayed open on the same Task). Brain dump: returns to "Brain dump to Tasks" after the fix below (before the fix it dropped to `<body>`)                                                   |
-| 27  | Visible 3px focus                                                                                                             | Pass   | Existing global `--focus-ring` (`box-shadow 0 0 0 3px`) on buttons, inputs and the Check Item textarea; `outline: solid 3px` on the Focus summary and link; focus-visible true on each                                                                             |
-| 28  | Phone 390x844, dark, reduced motion: no horizontal page scroll, targets ≥44px                                                 | Pass   | `scrollWidth == clientWidth == 390` on Check Items, brain dump and Focus; buttons and inputs measured ≥44px; checkbox rows 68px after the fix (the 18px box is by convention)                                                                                      |
-| 29  | Reduced motion on the new surfaces                                                                                            | Pass   | No running or infinite animations on P4 elements; only the existing 0.12s border/shadow control transition remains                                                                                                                                                 |
-| 30  | Light theme renders                                                                                                           | Pass   | Check Item panel at 390px, `prefers-color-scheme: light`: no overflow, same layout                                                                                                                                                                                 |
-| 31  | Focus accountability at 195x422 (200% equivalent) and 390x844                                                                 | Pass   | No overflow, no target below 44px; `phone-dark-focus-accountability.png`                                                                                                                                                                                           |
-| 32  | Automated suites                                                                                                              | Pass   | `vitest`: 9 files, 62 tests (P4 App tests + style guards). `pytest tests/test_check_item_suggestions.py tests/test_task_idempotency.py tests/test_assistant_chat.py`: 32 selected passed. `npm run lint` clean. These supplement the table; they do not substitute |
+| #   | Check (ticket criterion)                                                                                                      | Result                                                                                                                            | Evidence                                                                                                                                                                                                                                                           |
+| --- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Assistant unconfigured: no "Suggest Check Items", no Assistant route; manual Check Item POST still works                      | Pass (2026-11-26 only; UNVERIFIED on `589bc5c`)                                                                                   | Task detail showed only "Add a check item"; `/assistant` redirected to `/today`; one `POST /tasks/1/check-items` 201                                                                                                                                               |
+| 2   | Disclosure before first send, Check Items: selected Task, limited context, model, host, local/cloud, "Not saved" and refresh  | Pass                                                                                                                              | Panel text read: "Only this Task title, description, existing Check Items and your instruction are sent. No other Tasks, preferences or conversation." / "fake-model · 127.0.0.1 · Local processing" / "Not saved until accepted…"                                 |
+| 3   | Opening the panel makes no provider call; no health check or background inference                                             | Pass                                                                                                                              | Provider request log empty after opening the panel and after opening the brain-dump panel                                                                                                                                                                          |
+| 4   | Contextual payload is narrow                                                                                                  | Pass                                                                                                                              | Provider received one request: `system` + `user` messages, no `tools`. The user message held only the Task id, title, description, existing Check Item titles and instruction. A second Task, `PRIVATE-PREFS` and "quarterly" were absent                          |
+| 5   | Brain-dump payload is narrow                                                                                                  | Pass                                                                                                                              | Provider received `system` + `user` only, no `tools`; the user content was exactly the pasted text; no Task titles from the DB                                                                                                                                     |
+| 6   | Brain-dump disclosure before send: provider, local/cloud, what is sent, ephemerality and refresh loss, manual Quick-Add stays | Pass                                                                                                                              | Panel text read before any request; provider log empty                                                                                                                                                                                                             |
+| 7   | Ordinary Enter in the textarea does not send a brain dump                                                                     | Pass                                                                                                                              | Enter in `#brain-dump-input`: provider log still empty                                                                                                                                                                                                             |
+| 8   | No writes before acceptance (Check Items and brain dump)                                                                      | Pass                                                                                                                              | After generating 3 suggestions and 3 drafts, `GET /tasks` and `/tasks/1` were unchanged. Discard and Cancel produced no POST                                                                                                                                       |
+| 9   | Duplicate title is identified and blocks Add until the user edits or opts in                                                  | Pass                                                                                                                              | "Find passport" matched an existing item: "Exact duplicate title. Keep duplicates deliberately" appeared, Add was disabled; editing the title cleared the gate; toggling the checkbox with Space enabled Add                                                       |
+| 10  | Edit before accept                                                                                                            | Pass                                                                                                                              | Edited Step 1.1 to "Find passport and visa"; that exact title was saved                                                                                                                                                                                            |
+| 11  | Partial group save with lost response after commit is honest                                                                  | Pass                                                                                                                              | Browser fetch wrapper let the 2nd POST commit and threw before the response. UI: "1 confirmed saved. Remaining outcome unknown; retry safely with the same titles…", "Retry Add"; server held 2 new items                                                          |
+| 12  | Retry sends only unconfirmed steps with their original request ids, and creates no duplicate                                  | Pass                                                                                                                              | Retry bodies: step 2 re-sent with the same `request_id`, step 3 with its own; confirmed step 1 not re-sent. Final server titles: 3, no duplicates. UI: "Saved 3 Check Items."                                                                                      |
+| 13  | Brain-dump lost response after commit, then retry with the same id                                                            | Pass                                                                                                                              | First save's response was dropped; row said "Save outcome unknown. Retry safely…" and the Task existed server-side. "Retry Save" re-sent the same `create_request_id`; still one Task; row read "Task saved." with no save control                                 |
+| 14  | Eight concurrent POSTs sharing one request id create one row                                                                  | Pass                                                                                                                              | `race_check.py`: Check Item and Task each returned eight `201`s and exactly one row (HTTP, not browser)                                                                                                                                                            |
+| 15  | Ambiguous/explicit dates: Save disabled until reviewed; "No date" commits no date                                             | Pass                                                                                                                              | Draft with proposed `2026-12-03` showed "Not a deadline until you choose a date below"; Save disabled; after No date the saved Task had `due_date: null`                                                                                                           |
+| 16  | Provider failure: honest copy, text preserved, manual fallback                                                                | Pass                                                                                                                              | Brain dump (provider 500): "Assistant unavailable. Your text is unchanged; use manual Task creation.", text and "Original text" kept. Check Items: "Assistant unavailable. Task unchanged. Add Check Items manually below."                                        |
+| 17  | Ordinary capture works during provider outage and calls no provider                                                           | Pass                                                                                                                              | Provider returning 500; Quick-Add Enter produced one `POST /tasks` 201 and zero provider requests                                                                                                                                                                  |
+| 18  | Invalid output cannot become a write                                                                                          | Pass                                                                                                                              | Check Items: foreign task id (Task 3) and over-count output both returned 503, Task 3 unchanged (HTTP). Brain dump: output with an invented List, Tag and priority returned "Couldn't prepare valid drafts… no Tasks were saved."                                  |
+| 19  | Oversized input is refused, not truncated                                                                                     | Pass                                                                                                                              | 12,001 characters: Suggest Tasks disabled, `role=alert` "Text exceeds 12,000 characters… nothing has been truncated."                                                                                                                                              |
+| 20  | Refresh loses unaccepted work and replays nothing                                                                             | Pass                                                                                                                              | Reload with an unsaved draft: panel closed, no POST in the network log, Task count unchanged                                                                                                                                                                       |
+| 21  | Task switch discards unaccepted Suggestions                                                                                   | Pass                                                                                                                              | Opened Task 2 after generating Task 1 suggestions: no steps shown, no POST, both Tasks unchanged                                                                                                                                                                   |
+| 22  | Error association and once-only announcement (brain dump)                                                                     | Pass for DOM/attribute inspection only; announcement not heard, not screen-reader tested                                          | Textarea `aria-describedby="brain-dump-help brain-dump-error"`; `#brain-dump-error` is `role=alert`; save outcomes are in one `role=status` per row. Not run with a screen reader                                                                                  |
+| 23  | External link disclosure and safety (static)                                                                                  | Pass for disclosure text and link attributes inspected; link not clicked, so referrer behaviour and "nothing booked" are not Pass | Entry text states external service, no Task details sent, nothing booked, non-video alternative and continue alone. Link is `https://www.focusmate.com/`, no query, `rel="noopener noreferrer"`, `referrerpolicy="no-referrer"`                                    |
+| 24  | No service request before deliberate activation                                                                               | Pass                                                                                                                              | Network log with the entry open showed no request to focusmate.com and no non-GET to the app                                                                                                                                                                       |
+| 25  | Keyboard-only: Tab order, Enter/Space, Escape                                                                                 | Pass                                                                                                                              | Statistics → summary → link in order; summary opened with Enter; Escape in the Check Item panel closed it; Cancel brain dump closed it                                                                                                                             |
+| 26  | Focus returns to the opener on dismiss                                                                                        | Pass                                                                                                                              | Check Items: Escape returned focus to "Suggest Check Items" (Task detail stayed open on the same Task). Brain dump: returns to "Brain dump to Tasks" after the fix below (before the fix it dropped to `<body>`)                                                   |
+| 27  | Visible 3px focus                                                                                                             | Pass                                                                                                                              | Existing global `--focus-ring` (`box-shadow 0 0 0 3px`) on buttons, inputs and the Check Item textarea; `outline: solid 3px` on the Focus summary and link; focus-visible true on each                                                                             |
+| 28  | Phone 390x844, dark, reduced motion: no horizontal page scroll, targets ≥44px                                                 | Pass, new surfaces only (existing surfaces see open findings)                                                                     | `scrollWidth == clientWidth == 390` on Check Items, brain dump and Focus; buttons and inputs measured ≥44px; checkbox rows 68px after the fix (the 18px box is by convention)                                                                                      |
+| 29  | Reduced motion on the new surfaces                                                                                            | Pass, new surfaces only                                                                                                           | No running or infinite animations on P4 elements; only the existing 0.12s border/shadow control transition remains                                                                                                                                                 |
+| 30  | Light theme renders                                                                                                           | Pass for the Check Item panel only; other surfaces unverified                                                                     | Check Item panel at 390px, `prefers-color-scheme: light`: no overflow, same layout                                                                                                                                                                                 |
+| 31  | Focus accountability at 195x422 (200% equivalent) and 390x844                                                                 | Pass, new surface only; layout equivalent, not true text zoom                                                                     | No overflow, no target below 44px; `phone-dark-focus-accountability.png`                                                                                                                                                                                           |
+| 32  | Automated suites (2026-11-26)                                                                                                 | Pass                                                                                                                              | `vitest`: 9 files, 62 tests (P4 App tests + style guards). `pytest tests/test_check_item_suggestions.py tests/test_task_idempotency.py tests/test_assistant_chat.py`: 32 selected passed. `npm run lint` clean. These supplement the table; they do not substitute |
 
 ## Failures found and fixed during the check
 
@@ -144,11 +152,11 @@ guard tests and the P4 App tests pass after the fixes.
    `summary` gets the 44 px tap-target floor. Re-measured at 390x844 and
    195x422: no brain-dump control under 44 px, no overflow.
 
-## Zoom follow-up
+## Zoom follow-up (2026-11-26)
 
 User requested both hosting-surface fixes on 2026-11-26. Integration base
 `4f9e38c`. Same isolated stack and fake provider, fresh synthetic Task, same
-Chrome 159 and agent-browser 0.27.0. No real provider or private data.
+Chrome 159.0.8154.6 and agent-browser 0.27.0 (2026-11-26 run). No real provider or private data.
 
 Runnable browser regression check: `evidence/zoom-check.js`. Run after opening
 a Task detail, then on `/assistant`:
@@ -209,91 +217,101 @@ Base `589bc5c` (v3.9.1). Fresh isolated stack (`docker compose`, project
 volume, `AUTH_DISABLED=true`, synthetic data only). Provider: a scripted fake
 OpenAI-compatible server on `127.0.0.1:9575` inside the backend container,
 recording every request body; no cloud or paid call. Browser: **Chrome for
-Testing 158.0.8127.107, headless, `--no-sandbox`**, `agent-browser` 0.45.0.
+Testing 158.0.8127.107, headless, `--no-sandbox`** (a different build from
+the 159.0.8154.6 used on 2026-11-26), `agent-browser` 0.45.0.
 Viewports 1280x800, 390x844, and 195x422 DPR 2 (200% zoom layout equivalent,
 not a real zoom setting). Phone runs used dark and reduced-motion emulation.
 Stack torn down afterwards (`down -v`).
 
 ### New automated tests (supplement, do not substitute)
 
-`frontend/oci/src/App.assistedStartGate.test.tsx` (11 tests): Task switch
+`frontend/oci/src/App.assistedStartGate.test.tsx` (9 tests): Task switch
 discards Suggestions with no write; a response arriving after a Task switch is
 ignored; refresh after a reviewed Suggestion replays nothing; double-click on
 Add writes each Check Item once; manual Check Items work while the Assistant
 fails (503); Quick add Enter calls no brain-dump or Assistant endpoint;
 Enter in the brain-dump textarea sends nothing; cancelling a brain dump in
-flight ignores the late result; double-click Save Task creates one Task; two CSS
-source guards for the defects below. Existing coverage mapped in the issue
+flight ignores the late result; double-click Save Task creates one Task. The two CSS
+source guards for the defects below live in `tapTargetGuard.test.ts` and
+`checkItemWrapGuard.test.ts`. Existing coverage mapped in the issue
 checklist: contextual and brain-dump payload narrowness, A/B scoping and
 concurrent acceptance are backend tests (`test_check_item_suggestions.py`,
 `test_task_idempotency.py`, `test_assistant_chat.py`); partial save, lost
 response and retry identifiers are in the two P4 App suites. Full suite
 2219 passed, lint 0 errors.
 
-### Browser results
+### Browser results (2026-12-08)
 
-| Item | Result | Evidence |
-| ---- | ------ | -------- |
-| Opening either panel makes no provider call | Pass | Provider log empty after opening Check Items and brain dump |
-| Check Items payload narrow | Pass | One request: system + user, no `tools`; user content only Task id, title, description, existing Check Item titles, instruction. Second Task's `PRIVATE-SECOND` absent |
-| Brain-dump payload narrow | Pass | User content exactly the pasted text, no `tools` |
-| No write before acceptance | Pass | `GET /tasks/1` and Task total unchanged after both generations |
-| Duplicate blocks Add; edit clears it | Pass | Add disabled until "Find passport" became "Renew passport" |
-| Connection loss after commit (Check Items) | Pass | 2nd POST committed, response dropped by a fetch wrapper: "1 confirmed saved. Remaining outcome unknown…", server held 2 new items; Retry re-sent step 2 with its original `request_id`, then step 3; final titles had no duplicate |
-| Connection loss after commit (brain dump) | Pass | Row "Save outcome unknown…", Retry Save re-sent same `create_request_id`, one Task, then "Task saved." |
-| Explicit date needs review; No date saves null | Pass | Save disabled until No date chosen; saved Task `due_date` null |
-| Task switch, idle and in flight | Pass | In-flight request (5 s provider delay) then switch to another Task: no Suggestion appeared on return, no write |
-| Brain dump cancel in flight | Pass | Late response (4 s) produced no draft; no Task created; focus on "Brain dump to Tasks" |
-| Browser Back with panel open | Pass | Back left `/lists/1`; panel and unaccepted steps gone, no write, no new provider call |
-| Refresh | Pass | Reload with unaccepted steps and with unsaved drafts: panels gone, provider and write counts unchanged |
-| Provider failure, manual fallback (both) | Pass | Provider 500: honest copy, brain-dump text preserved, manual Check Item and Task creation worked |
-| Ordinary Quick add Enter during outage | Pass | Task created, provider request count unchanged |
-| Enter in brain-dump textarea | Pass | No provider request |
-| Escape returns focus to opener, 3px ring | Pass | Focus on "Suggest Check Items", `box-shadow 0 0 0 3px` |
-| Focus accountability: keyboard order and ring | Pass | Statistics, summary, link; `outline 3px solid`; `href` `https://www.focusmate.com/`, `rel="noopener noreferrer"`, `referrerpolicy="no-referrer"`. Link not clicked |
-| 390x844 dark, reduced motion, no horizontal page scroll | Pass | `scrollWidth == clientWidth` on Assistant, brain dump with drafts, Task detail with Suggestions; no running animations |
-| Targets at least 44px on the new panels | Pass after fix | See defect 1 |
-| 195x422 DPR 2 (200% equivalent) | Pass after fix | See defect 2; document 195/195 |
+All rows were observed on 2026-12-08 on `589bc5c`, Chrome 158.0.8127.107.
+
+| Item                                                    | Result                                                                                                                        | Evidence                                                                                                                                                                                                                           |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Opening either panel makes no provider call             | Pass                                                                                                                          | Provider log empty after opening Check Items and brain dump                                                                                                                                                                        |
+| Check Items payload narrow                              | Pass                                                                                                                          | One request: system + user, no `tools`; user content only Task id, title, description, existing Check Item titles, instruction. Second Task's `PRIVATE-SECOND` absent                                                              |
+| Brain-dump payload narrow                               | Pass                                                                                                                          | User content exactly the pasted text, no `tools`                                                                                                                                                                                   |
+| No write before acceptance                              | Pass                                                                                                                          | `GET /tasks/1` and Task total unchanged after both generations                                                                                                                                                                     |
+| Duplicate blocks Add; edit clears it                    | Pass                                                                                                                          | Add disabled until "Find passport" became "Renew passport"                                                                                                                                                                         |
+| Connection loss after commit (Check Items)              | Pass                                                                                                                          | 2nd POST committed, response dropped by a fetch wrapper: "1 confirmed saved. Remaining outcome unknown…", server held 2 new items; Retry re-sent step 2 with its original `request_id`, then step 3; final titles had no duplicate |
+| Connection loss after commit (brain dump)               | Pass                                                                                                                          | Row "Save outcome unknown…", Retry Save re-sent same `create_request_id`, one Task, then "Task saved."                                                                                                                             |
+| Explicit date needs review; No date saves null          | Pass                                                                                                                          | Save disabled until No date chosen; saved Task `due_date` null                                                                                                                                                                     |
+| Task switch, idle and in flight                         | Pass                                                                                                                          | In-flight request (5 s provider delay) then switch to another Task: no Suggestion appeared on return, no write                                                                                                                     |
+| Brain dump cancel in flight                             | Pass                                                                                                                          | Late response (4 s) produced no draft; no Task created; focus on "Brain dump to Tasks"                                                                                                                                             |
+| Browser Back with panel open                            | Pass                                                                                                                          | Back left `/lists/1`; panel and unaccepted steps gone, no write, no new provider call                                                                                                                                              |
+| Refresh                                                 | Pass                                                                                                                          | Reload with unaccepted steps and with unsaved drafts: panels gone, provider and write counts unchanged                                                                                                                             |
+| Provider failure, manual fallback (both)                | Pass                                                                                                                          | Provider 500: honest copy, brain-dump text preserved, manual Check Item and Task creation worked                                                                                                                                   |
+| Ordinary Quick add Enter during outage                  | Pass                                                                                                                          | Task created, provider request count unchanged                                                                                                                                                                                     |
+| Enter in brain-dump textarea                            | Pass                                                                                                                          | No provider request                                                                                                                                                                                                                |
+| Escape returns focus to opener, 3px ring                | Pass                                                                                                                          | Focus on "Suggest Check Items", `box-shadow 0 0 0 3px`                                                                                                                                                                             |
+| Focus accountability: keyboard order and ring           | Pass for keyboard order and ring; link attributes inspected, link not clicked, so referrer and booking behaviour are not Pass | Statistics, summary, link; `outline 3px solid`; `href` `https://www.focusmate.com/`, `rel="noopener noreferrer"`, `referrerpolicy="no-referrer"`. Link not clicked                                                                 |
+| 390x844 dark, reduced motion, no horizontal page scroll | Pass, new surfaces only                                                                                                       | `scrollWidth == clientWidth` on Assistant, brain dump with drafts, Task detail with Suggestions; no running animations. The list view was not clean: see open findings                                                             |
+| Targets at least 44px on the new panels                 | Pass after fix, new panels only                                                                                               | See defect 1                                                                                                                                                                                                                       |
+| 195x422 DPR 2 (200% equivalent)                         | Pass after fix, new surfaces only                                                                                             | See defect 2; document 195/195 on those surfaces. Layout equivalent, not true text zoom                                                                                                                                            |
 
 ### Defects found and fixed in this re-check
 
 1. **Assistant composer input was 34 px tall on phones** (`.assistant-composer
-   input`, the text chat above the brain dump on `/assistant`). Plain inputs get
+input`, the text chat above the brain dump on `/assistant`). Plain inputs get
    no phone floor. Fix: `min-height: var(--tap-target)` under the 720px query in
    `AssistantView.css`. Red guard test first, then re-measured at 390 and 195:
    no control under 44 px on that page.
 2. **Task sheet scrolled sideways by 3 px at 195x422 when a Task had Check
    Items** (`aside.task-detail` 197 > 194). The title span could not shrink below
    its longest word beside two 44 px row actions. Fix: `.check-items li >
-   span:not(.row-actions) { min-width: 0; overflow-wrap: anywhere }` in
+span:not(.row-actions) { min-width: 0; overflow-wrap: anywhere }` in
    `TaskDetail.css`. Red guard test first; re-measured 194 == 194, nothing past
    the sheet edge, with the Suggestion panel open.
 
-### Observed, not fixed (outside the #536 surfaces)
+### Open findings requiring an owner decision
 
-- The list view (`/lists/1`) at 195x422: `main` scroll width 215 against 195 and
-  "Add a task" 34 px, "Add Section" 28 px tall at 390 px. Existing list chrome,
-  not Check Item Suggestions, brain dump or accountability. Not a #536 Required
-  state, so not a release blocker under this ticket; needs its own issue.
-- The Focus "Statistics" link measures 20 px tall at 390 px. Existing Phase 3
-  surface, outside this gate; same disposition.
+Observed on 2026-12-08, on existing surfaces outside the new #536 flows. Not
+fixed here. **None has a disposition yet.** Each needs an explicit owner
+decision: release blocker, or approved exclusion from the gate. Until then
+they are open, and this page does not call them non-blocking.
+
+- List view (`/lists/1`) at 195x422: `main` scroll width 215 against 195
+  (horizontal overflow).
+- List view at 390 px: "Add a task" is 34 px and "Add Section" is 28 px tall,
+  under the 44 px floor.
+- Focus "Statistics" link at 390 px: 20 px tall. Existing Phase 3 surface.
 
 ### Not re-run in this pass
 
 Assistant unconfigured (the config API refuses to null the fields, so the stack
 stayed configured): the 2026-11-26 observation stands for that commit only, and
-this pass records it as **UNVERIFIED** on `589bc5c`. Light theme, A/B isolation
-in the browser, Voice rules and screen readers are also unverified (see below).
+this pass records it as **UNVERIFIED** on `589bc5c`. Light theme (other than the
+2026-11-26 Check Item panel), A/B isolation in the browser, Voice rules and
+screen readers are also unverified (see below).
 
 ## Unverified
 
 Nothing below was run (items resolved in the 2026-12-08 re-check are noted). None of it may be reported as passing.
 
 - Real devices and real browsers: any physical phone, iOS Safari, Android
-  Chrome, Firefox, Safari, Edge. Only Chrome for Testing 159 headless ran.
+  Chrome, Firefox, Safari, Edge. Only headless Chrome for Testing ran (159.0.8154.6 on 2026-11-26, 158.0.8127.107 on 2026-12-08).
 - Screen readers (VoiceOver, TalkBack, NVDA, JAWS). Accessible names, `role`
   attributes and live-region placement were read from the accessibility tree;
-  announcement timing and "once only" delivery were not heard.
+  announcement timing and "once only" delivery were not heard. Announcement
+  rows in this page are DOM/attribute inspection, not screen-reader results.
 - True browser text zoom (Ctrl +) and OS text-size settings. The 195x422 DPR-2
   viewport is the layout equivalent, not the same code path.
 - Phone touch input. No touch hardware; keyboard activation replaced pointer
@@ -303,7 +321,7 @@ Nothing below was run (items resolved in the 2026-12-08 re-check are noted). Non
 - Dialog containment (focus trap). Check Item Suggestions and brain dump are
   inline panels in the page, not modal dialogs, so there is nothing to trap
   and this was not tested as one. The ticket's "dialog containment" is
-  therefore **not applicable as built**; confirm that is intended.
+  recorded as **N/A as built, owner to confirm** that this is intended.
 - Switching Tasks mid-request, and browser Back with an open panel: **resolved**,
   observed Pass in the 2026-12-08 re-check.
 - Live-provider behaviour (structured-output compatibility with real models),
@@ -328,18 +346,15 @@ Nothing below was run (items resolved in the 2026-12-08 re-check are noted). Non
 
 ## Gate summary
 
-| Area (ticket criterion)                              | Status                                                                                                |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Privacy / narrow payloads / no writes before accept  | Observed pass (browser + provider log); A/B isolation unverified in browser, covered by backend tests |
-| Manual fallback, outage, ordinary Enter              | Observed pass                                                                                         |
-| Partial save, lost response, retry, refresh, cancel  | Observed pass (browser fetch fault injection, not a real network drop)                                |
-| #536 Required states                                 | Observed, including in-flight cancel and Back (2026-12-08); Assistant-unconfigured UNVERIFIED on `589bc5c` |
-| Keyboard, focus, names, order, errors, announcements | Observed pass in Chrome; screen-reader behaviour unverified                                           |
-| Phone, dark, reduced motion, 44px targets            | Observed pass on the new surfaces                                                                     |
-| 200% text zoom, no horizontal scroll                 | Observed pass after follow-up fixes at zoom-equivalent viewport; true text zoom unverified            |
-| Dialog containment                                   | Not applicable as built (inline panels); unconfirmed                                                  |
-| Real devices, other browsers, screen readers         | Unverified                                                                                            |
-
-Both observed host-overflow failures are resolved. Because screen-reader,
-real-device, true text-zoom and other required checks remain unverified,
-this check does **not** declare the release gate passed.
+| Area (ticket criterion)                                 | Status                                                                                                                                                                                                                                     |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Privacy / narrow payloads / no writes before accept     | Observed pass (browser + provider log); A/B isolation unverified in browser, covered by backend tests                                                                                                                                      |
+| Manual fallback, outage, ordinary Enter                 | Observed pass                                                                                                                                                                                                                              |
+| Partial save, lost response, retry, refresh, cancel     | Observed pass (browser fetch fault injection, not a real network drop)                                                                                                                                                                     |
+| #536 Required states                                    | Observed on 2026-12-08, including in-flight cancel and Back; Assistant-unconfigured UNVERIFIED on `589bc5c` (2026-11-26 only). "No Required check failing" holds only for the new surfaces, and only while the open findings are undecided |
+| Keyboard, focus, names, order, errors, announcements    | Observed in Chrome (DOM/attribute inspection for announcements); not screen-reader tested; Focusmate link not clicked, referrer/booking not Pass                                                                                           |
+| Phone, dark, reduced motion, 44px targets               | Observed pass on the new surfaces only; list view and Focus "Statistics" are open findings                                                                                                                                                 |
+| 200% text zoom, no horizontal scroll                    | Observed pass after follow-up fixes at zoom-equivalent viewport; true text zoom unverified                                                                                                                                                 |
+| Dialog containment                                      | N/A as built (inline panels), owner to confirm                                                                                                                                                                                             |
+| Real devices, other browsers, screen readers            | Unverified                                                                                                                                                                                                                                 |
+| Open findings (list view overflow, 34/28/20 px targets) | Open: owner decision needed, blocker or approved exclusion                                                                                                                                                                                 |
