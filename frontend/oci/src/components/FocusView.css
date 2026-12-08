@@ -94,6 +94,11 @@
     background: var(--surface-card);
     text-align: center;
   }
+  @media (max-width: 720px) {
+    .focus-stage {
+      padding: var(--space-6) var(--space-3);
+    }
+  }
   /* Which of the five states the stage is in, above the clock: the dial alone
    can't say "Paused" or "On a break", and without it idle and running read
    as the same screen. */
@@ -118,8 +123,10 @@
   }
   .focus-dial.has-ring {
     position: relative;
-    width: 220px;
-    height: 220px;
+    /* Never wider than the stage: at 200% zoom the stage is ~113px, and a fixed
+     220px dial pushed the page sideways (#639). Static: no transition. */
+    width: min(220px, 100%);
+    aspect-ratio: 1;
   }
   .focus-dial-ring {
     position: absolute;
@@ -300,6 +307,15 @@
   .focus-cancel-row > button.focus-cancel:hover {
     background: var(--surface-hover);
     color: var(--text-primary);
+  }
+  /* "Break 5 min · Long break 15 min" is nowrap in the button primitive and
+   wider than a 200%-zoom stage: wrap it, and grow past the 28px height. */
+  button.btn-quiet.focus-break-settings {
+    max-width: 100%;
+    height: auto;
+    padding-block: var(--space-2);
+    white-space: normal;
+    text-align: center;
   }
   .focus-cancel-note {
     font-size: var(--text-xs);

@@ -302,7 +302,15 @@ they are open, and this page does not call them non-blocking.
 The fixes are guarded in `tapTargetGuard.test.ts`. Measured with synthetic data
 on 2026-12-08, Chrome for Testing 158.0.8127.107, agent-browser 0.45.0. Not
 fixed and newly observed: Focus at 195x422 scrolls sideways (`main` 208 against
-195; the dial and the break-settings button). No disposition for it yet.
+195; the dial and the break-settings button). **Fixed in #639**: the 220px dial
+is `min(220px, 100%)` and square, the break-settings label wraps (it grew from
+28 to 50 px tall, 44 px floor kept), and the phone stage inset is
+`--space-6 --space-3`. Guarded in `tapTargetGuard.test.ts`; the timer gained no
+transition. Re-measured with synthetic data: 195x422 DPR 2 `main` 195 == 195,
+dial 137x137, no element past the viewport, no control under 44 px; 390x844
+`main` 390 == 390, dial 220, break settings 44 px; 1280x800 layout unchanged
+(dial 220, `main` 1032 == 1032). The 56 px clock (150 px wide) is wider than the
+137 px dial at 195, so it overlaps the ring there; legible, not clipped.
 
 ### Not re-run in this pass
 
@@ -367,4 +375,4 @@ Nothing below was run (items resolved in the 2026-12-08 re-check are noted). Non
 | 200% text zoom, no horizontal scroll                 | Observed pass after follow-up fixes at zoom-equivalent viewport; true text zoom unverified                                                                                                                                                 |
 | Dialog containment                                   | N/A as built (inline panels), owner to confirm                                                                                                                                                                                             |
 | Real devices, other browsers, screen readers         | Unverified                                                                                                                                                                                                                                 |
-| Findings (list view overflow, 34/28/20 px targets)   | Fixed in #636 and #637; Focus overflow at 195px is a new open finding, owner decision needed                                                                                                                                               |
+| Findings (list view overflow, 34/28/20 px targets)   | Fixed in #636, #637 and #639 (Focus overflow at 195px)                                                                                                                                                                                     |
