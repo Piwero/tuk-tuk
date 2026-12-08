@@ -1,0 +1,58 @@
+name: dependabot-relock
+
+# cli/oci and mcp/oci depend on backend/oci and shared/oci by path, so their
+# uv.lock files record those packages' requirements. Dependabot only relocks
+# the directory it bumps, which leaves the dependents stale and fails the
+# mypy hooks in pre-commit. This relocks every uv project on Dependabot PRs
+# that touch backend or shared, and pushes the result to the PR branch.
+
+on:
+  pull_request:
+    paths:
+      - backend/oci/pyproject.toml
+      - shared/oci/pyproject.toml
+
+permissions:
+  contents: read
+
+jobs:
+  relock:
+    # Match the PR author, not github.actor: after the first push the actor is
+    # the token's owner, and the follow-up run would skip itself.
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      # RELOCK_TOKEN is a fine-grained PAT (contents: write) stored as a
+      # *Dependabot* secret — runs started by Dependabot PRs cannot read
+      # Actions secrets. A GITHUB_TOKEN push would not trigger CI on the new
+      # head commit, which is why a PAT is used.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref }}
+          token: ${{ secrets.RELOCK_TOKEN }}
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.30"
+
+      - name: Relock every uv project
+        run: |
+          set -euo pipefail
+          while IFS= read -r lock; do
+            (cd "$(dirname "$lock")" && uv lock)
+          done < <(git ls-files '*uv.lock')
+
+      # Idempotent: when nothing changed (including the run triggered by our
+      # own push) there is nothing to commit, so this cannot loop.
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "Lockfiles already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- '*uv.lock'
+          git commit -m "chore(deps): relock dependent uv projects"
+          git push origin "HEAD:${{ github.head_ref }}"
