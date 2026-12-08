@@ -325,6 +325,11 @@
   .focus-stats-link:hover {
     color: var(--focus-accent);
   }
+  @media (max-width: 720px) {
+    .focus-stats-link {
+      min-height: var(--tap-target);
+    }
+  }
   /* The presets card: one quiet panel under the stage, with its heading and
    the "Add Timer" / Statistics actions on the same rule. */
   .focus-timers {
