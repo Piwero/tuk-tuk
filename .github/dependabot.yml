@@ -1,16 +1,26 @@
 version: 2
 
 # Policy for every ecosystem:
-#  - minor and patch bumps are batched into one PR per ecosystem/directory
-#    (the "minor-and-patch" group); major bumps are not grouped, so each
-#    opens its own PR.
+#  - all runs happen Mondays 05:00 (Europe/Madrid), set once on the
+#    multi-ecosystem group below.
+#  - minor and patch bumps from every ecosystem/directory are batched into
+#    ONE PR (the "minor-and-patch" multi-ecosystem group); major bumps are
+#    not grouped, so each opens its own PR.
 #  - cooldown: a release must be at least 7 days old before Dependabot
 #    proposes it, so yanked or broken releases are skipped.
+multi-ecosystem-groups:
+  minor-and-patch:
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+      timezone: "Europe/Madrid"
+
 updates:
   - package-ecosystem: "uv"
     directory: "/backend/oci"
-    schedule:
-      interval: "weekly"
+    multi-ecosystem-group: "minor-and-patch"
+    patterns: ["*"]
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -35,8 +45,8 @@ updates:
 
   - package-ecosystem: "uv"
     directory: "/cli/oci"
-    schedule:
-      interval: "weekly"
+    multi-ecosystem-group: "minor-and-patch"
+    patterns: ["*"]
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -53,8 +63,8 @@ updates:
 
   - package-ecosystem: "uv"
     directory: "/shared/oci"
-    schedule:
-      interval: "weekly"
+    multi-ecosystem-group: "minor-and-patch"
+    patterns: ["*"]
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -71,8 +81,8 @@ updates:
 
   - package-ecosystem: "uv"
     directory: "/mcp/oci"
-    schedule:
-      interval: "weekly"
+    multi-ecosystem-group: "minor-and-patch"
+    patterns: ["*"]
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -89,8 +99,8 @@ updates:
 
   - package-ecosystem: "npm"
     directory: "/frontend/oci"
-    schedule:
-      interval: "weekly"
+    multi-ecosystem-group: "minor-and-patch"
+    patterns: ["*"]
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -107,8 +117,8 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule:
-      interval: "weekly"
+    multi-ecosystem-group: "minor-and-patch"
+    patterns: ["*"]
     labels:
       - "dependencies"
       - "ci"
@@ -124,8 +134,8 @@ updates:
 
   - package-ecosystem: "docker"
     directory: "/backend/oci"
-    schedule:
-      interval: "weekly"
+    multi-ecosystem-group: "minor-and-patch"
+    patterns: ["*"]
     labels:
       - "dependencies"
       - "docker"
@@ -147,8 +157,8 @@ updates:
 
   - package-ecosystem: "docker"
     directory: "/mcp/oci"
-    schedule:
-      interval: "weekly"
+    multi-ecosystem-group: "minor-and-patch"
+    patterns: ["*"]
     labels:
       - "dependencies"
       - "docker"
@@ -164,8 +174,8 @@ updates:
 
   - package-ecosystem: "docker"
     directory: "/frontend/oci"
-    schedule:
-      interval: "weekly"
+    multi-ecosystem-group: "minor-and-patch"
+    patterns: ["*"]
     labels:
       - "dependencies"
       - "docker"
