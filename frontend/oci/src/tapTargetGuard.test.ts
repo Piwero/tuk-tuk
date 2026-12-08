@@ -999,6 +999,31 @@ describe("list view does not scroll sideways at 200% zoom (issue #636)", () => {
   });
 });
 
+describe("Focus does not scroll sideways at 200% zoom (issue #639)", () => {
+  // 195px wide: `main` leaves 163px, the stage's padding and border leave 113px, and
+  // the fixed 220px dial plus the nowrap break-settings label pushed `main` to 208px.
+  it("lets the dial shrink to the stage and stay square", () => {
+    expect(declaredValue(".focus-dial.has-ring", "width", DESKTOP)).toBe("min(220px, 100%)");
+    expect(declaredValue(".focus-dial.has-ring", "aspect-ratio", DESKTOP)).toBe("1");
+    expect(declaredValue(".focus-dial.has-ring", "height", DESKTOP)).not.toBe("220px");
+  });
+
+  it("lets the break-settings label wrap inside the stage, keeping the 44px floor", () => {
+    const sel = "button.btn-quiet.focus-break-settings";
+    expect(declaredValue(sel, "white-space", DESKTOP)).toBe("normal");
+    expect(declaredValue(sel, "max-width", DESKTOP)).toBe("100%");
+    expect(declaredValue(sel, "height", DESKTOP)).toBe("auto");
+  });
+
+  it("gives the stage a tighter inset on a phone only, and never animates the timer", () => {
+    expect(declaredValue(".focus-stage", "padding", PHONE)).toBe("var(--space-6) var(--space-3)");
+    expect(declaredValue(".focus-stage", "padding", DESKTOP)).toBe("var(--space-8) var(--space-6)");
+    for (const sel of [".focus-dial.has-ring", ".focus-clock", ".focus-dial-ring"]) {
+      expect(declarationsFor(sel, DESKTOP)).not.toMatch(/transition|animation/);
+    }
+  });
+});
+
 describe("Calendar resize handles show keyboard focus (issue #569)", () => {
   it("draws the 3px focus ring, not only the faint grip", () => {
     expect(declaredValue(".resize-handle:focus-visible", "box-shadow", DESKTOP)).toBe(
