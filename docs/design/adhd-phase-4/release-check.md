@@ -72,6 +72,12 @@ but it means mouse-pointer use was **not** exercised below the fold.
 follow-up below, but required checks remain unverified. See **Zoom follow-up**
 and **Unverified**. #575 (human evaluation) has not been run and is a separate gate.
 
+Update 2026-12-08: the re-check on `spec/536-assisted-start-gate` found and fixed
+two more layout defects and closed the in-flight cancel and Back gaps. Verdict
+is unchanged: **not passed**. No Required observed check is failing, but
+screen-reader, real-device, true text-zoom, light theme, A/B in browser and
+unconfigured-Assistant checks are unverified, and unverified is not a pass.
+
 ## Observed passes
 
 Each row was seen in the browser unless the "Evidence" column says otherwise.
@@ -196,9 +202,92 @@ items below remain unverified. The overall release gate is not declared passed.
    (right edge 281 vs 180). This is the existing text chat that sits above the
    brain-dump panel on `/assistant`. Initially reported; fixed above.
 
+## Re-check on `spec/536-assisted-start-gate` (2026-12-08)
+
+Base `589bc5c` (v3.9.1). Fresh isolated stack (`docker compose`, project
+`tuktuk-verify574b`, ports 15975/18975/55575 on 127.0.0.1, throwaway Postgres
+volume, `AUTH_DISABLED=true`, synthetic data only). Provider: a scripted fake
+OpenAI-compatible server on `127.0.0.1:9575` inside the backend container,
+recording every request body; no cloud or paid call. Browser: **Chrome for
+Testing 158.0.8127.107, headless, `--no-sandbox`**, `agent-browser` 0.45.0.
+Viewports 1280x800, 390x844, and 195x422 DPR 2 (200% zoom layout equivalent,
+not a real zoom setting). Phone runs used dark and reduced-motion emulation.
+Stack torn down afterwards (`down -v`).
+
+### New automated tests (supplement, do not substitute)
+
+`frontend/oci/src/App.assistedStartGate.test.tsx` (11 tests): Task switch
+discards Suggestions with no write; a response arriving after a Task switch is
+ignored; refresh after a reviewed Suggestion replays nothing; double-click on
+Add writes each Check Item once; manual Check Items work while the Assistant
+fails (503); Quick add Enter calls no brain-dump or Assistant endpoint;
+Enter in the brain-dump textarea sends nothing; cancelling a brain dump in
+flight ignores the late result; double-click Save Task creates one Task; two CSS
+source guards for the defects below. Existing coverage mapped in the issue
+checklist: contextual and brain-dump payload narrowness, A/B scoping and
+concurrent acceptance are backend tests (`test_check_item_suggestions.py`,
+`test_task_idempotency.py`, `test_assistant_chat.py`); partial save, lost
+response and retry identifiers are in the two P4 App suites. Full suite
+2219 passed, lint 0 errors.
+
+### Browser results
+
+| Item | Result | Evidence |
+| ---- | ------ | -------- |
+| Opening either panel makes no provider call | Pass | Provider log empty after opening Check Items and brain dump |
+| Check Items payload narrow | Pass | One request: system + user, no `tools`; user content only Task id, title, description, existing Check Item titles, instruction. Second Task's `PRIVATE-SECOND` absent |
+| Brain-dump payload narrow | Pass | User content exactly the pasted text, no `tools` |
+| No write before acceptance | Pass | `GET /tasks/1` and Task total unchanged after both generations |
+| Duplicate blocks Add; edit clears it | Pass | Add disabled until "Find passport" became "Renew passport" |
+| Connection loss after commit (Check Items) | Pass | 2nd POST committed, response dropped by a fetch wrapper: "1 confirmed saved. Remaining outcome unknown…", server held 2 new items; Retry re-sent step 2 with its original `request_id`, then step 3; final titles had no duplicate |
+| Connection loss after commit (brain dump) | Pass | Row "Save outcome unknown…", Retry Save re-sent same `create_request_id`, one Task, then "Task saved." |
+| Explicit date needs review; No date saves null | Pass | Save disabled until No date chosen; saved Task `due_date` null |
+| Task switch, idle and in flight | Pass | In-flight request (5 s provider delay) then switch to another Task: no Suggestion appeared on return, no write |
+| Brain dump cancel in flight | Pass | Late response (4 s) produced no draft; no Task created; focus on "Brain dump to Tasks" |
+| Browser Back with panel open | Pass | Back left `/lists/1`; panel and unaccepted steps gone, no write, no new provider call |
+| Refresh | Pass | Reload with unaccepted steps and with unsaved drafts: panels gone, provider and write counts unchanged |
+| Provider failure, manual fallback (both) | Pass | Provider 500: honest copy, brain-dump text preserved, manual Check Item and Task creation worked |
+| Ordinary Quick add Enter during outage | Pass | Task created, provider request count unchanged |
+| Enter in brain-dump textarea | Pass | No provider request |
+| Escape returns focus to opener, 3px ring | Pass | Focus on "Suggest Check Items", `box-shadow 0 0 0 3px` |
+| Focus accountability: keyboard order and ring | Pass | Statistics, summary, link; `outline 3px solid`; `href` `https://www.focusmate.com/`, `rel="noopener noreferrer"`, `referrerpolicy="no-referrer"`. Link not clicked |
+| 390x844 dark, reduced motion, no horizontal page scroll | Pass | `scrollWidth == clientWidth` on Assistant, brain dump with drafts, Task detail with Suggestions; no running animations |
+| Targets at least 44px on the new panels | Pass after fix | See defect 1 |
+| 195x422 DPR 2 (200% equivalent) | Pass after fix | See defect 2; document 195/195 |
+
+### Defects found and fixed in this re-check
+
+1. **Assistant composer input was 34 px tall on phones** (`.assistant-composer
+   input`, the text chat above the brain dump on `/assistant`). Plain inputs get
+   no phone floor. Fix: `min-height: var(--tap-target)` under the 720px query in
+   `AssistantView.css`. Red guard test first, then re-measured at 390 and 195:
+   no control under 44 px on that page.
+2. **Task sheet scrolled sideways by 3 px at 195x422 when a Task had Check
+   Items** (`aside.task-detail` 197 > 194). The title span could not shrink below
+   its longest word beside two 44 px row actions. Fix: `.check-items li >
+   span:not(.row-actions) { min-width: 0; overflow-wrap: anywhere }` in
+   `TaskDetail.css`. Red guard test first; re-measured 194 == 194, nothing past
+   the sheet edge, with the Suggestion panel open.
+
+### Observed, not fixed (outside the #536 surfaces)
+
+- The list view (`/lists/1`) at 195x422: `main` scroll width 215 against 195 and
+  "Add a task" 34 px, "Add Section" 28 px tall at 390 px. Existing list chrome,
+  not Check Item Suggestions, brain dump or accountability. Not a #536 Required
+  state, so not a release blocker under this ticket; needs its own issue.
+- The Focus "Statistics" link measures 20 px tall at 390 px. Existing Phase 3
+  surface, outside this gate; same disposition.
+
+### Not re-run in this pass
+
+Assistant unconfigured (the config API refuses to null the fields, so the stack
+stayed configured): the 2026-11-26 observation stands for that commit only, and
+this pass records it as **UNVERIFIED** on `589bc5c`. Light theme, A/B isolation
+in the browser, Voice rules and screen readers are also unverified (see below).
+
 ## Unverified
 
-Nothing below was run. None of it may be reported as passing.
+Nothing below was run (items resolved in the 2026-12-08 re-check are noted). None of it may be reported as passing.
 
 - Real devices and real browsers: any physical phone, iOS Safari, Android
   Chrome, Firefox, Safari, Edge. Only Chrome for Testing 159 headless ran.
@@ -215,9 +304,8 @@ Nothing below was run. None of it may be reported as passing.
   inline panels in the page, not modal dialogs, so there is nothing to trap
   and this was not tested as one. The ticket's "dialog containment" is
   therefore **not applicable as built**; confirm that is intended.
-- Switching Tasks mid-request (cancelling an in-flight provider call): only the
-  idle case was tried. Covered by the App test for cancellation, not the browser.
-- Return navigation (browser Back) during an open Suggestion panel.
+- Switching Tasks mid-request, and browser Back with an open panel: **resolved**,
+  observed Pass in the 2026-12-08 re-check.
 - Live-provider behaviour (structured-output compatibility with real models),
   by design: no live provider calls.
 - Actually clicking the Focusmate link. Deliberately not done: it would leave the
@@ -245,7 +333,7 @@ Nothing below was run. None of it may be reported as passing.
 | Privacy / narrow payloads / no writes before accept  | Observed pass (browser + provider log); A/B isolation unverified in browser, covered by backend tests |
 | Manual fallback, outage, ordinary Enter              | Observed pass                                                                                         |
 | Partial save, lost response, retry, refresh, cancel  | Observed pass (browser fetch fault injection, not a real network drop)                                |
-| #536 Required states                                 | Observed, except in-flight cancel and Back navigation (unverified)                                    |
+| #536 Required states                                 | Observed, including in-flight cancel and Back (2026-12-08); Assistant-unconfigured UNVERIFIED on `589bc5c` |
 | Keyboard, focus, names, order, errors, announcements | Observed pass in Chrome; screen-reader behaviour unverified                                           |
 | Phone, dark, reduced motion, 44px targets            | Observed pass on the new surfaces                                                                     |
 | 200% text zoom, no horizontal scroll                 | Observed pass after follow-up fixes at zoom-equivalent viewport; true text zoom unverified            |
