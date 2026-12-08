@@ -167,6 +167,10 @@
     margin: 0;
     padding: 0;
   }
+  .check-items li > span:not(.row-actions) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .check-items li {
     display: flex;
     align-items: center;

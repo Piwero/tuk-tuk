@@ -955,6 +955,15 @@ describe("Habits week grid fits a phone", () => {
   });
 });
 
+describe("Assistant composer meets the phone floor (issue #574)", () => {
+  it("sizes the text input that hosts the brain dump at 44px on a phone only", () => {
+    expect(declaredValue(".assistant-composer input", "min-height", PHONE)).toBe(
+      "var(--tap-target)",
+    );
+    expect(declaredValue(".assistant-composer input", "min-height", DESKTOP)).toBeNull();
+  });
+});
+
 describe("Calendar resize handles show keyboard focus (issue #569)", () => {
   it("draws the 3px focus ring, not only the faint grip", () => {
     expect(declaredValue(".resize-handle:focus-visible", "box-shadow", DESKTOP)).toBe(

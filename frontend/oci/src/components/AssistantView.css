@@ -93,6 +93,10 @@
     .assistant-view {
       max-width: none;
     }
+
+    .assistant-composer input {
+      min-height: var(--tap-target);
+    }
   }
 
   @media (max-width: 720px) {
