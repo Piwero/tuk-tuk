@@ -289,10 +289,20 @@ decision: release blocker, or approved exclusion from the gate. Until then
 they are open, and this page does not call them non-blocking.
 
 - List view (`/lists/1`) at 195x422: `main` scroll width 215 against 195
-  (horizontal overflow).
+  (horizontal overflow). **Fixed in #636**: the Quick-Add sigil hints now wrap
+  and shrink, and a Section header wraps its name and always-visible touch
+  actions. Re-measured at 195x422 DPR 2: `main` 195 == 195; 390x844: 390 == 390.
 - List view at 390 px: "Add a task" is 34 px and "Add Section" is 28 px tall,
-  under the 44 px floor.
+  under the 44 px floor. **Fixed in #637**: both are 44 px under the 720px
+  phone query. Re-measured, no control but the 18 px checkbox box (by
+  convention, padded label) under 44 px.
 - Focus "Statistics" link at 390 px: 20 px tall. Existing Phase 3 surface.
+  **Fixed in #637**: 44 px under the 720px phone query; re-measured at 390x844.
+
+The fixes are guarded in `tapTargetGuard.test.ts`. Measured with synthetic data
+on 2026-12-08, Chrome for Testing 158.0.8127.107, agent-browser 0.45.0. Not
+fixed and newly observed: Focus at 195x422 scrolls sideways (`main` 208 against
+195; the dial and the break-settings button). No disposition for it yet.
 
 ### Not re-run in this pass
 
@@ -346,15 +356,15 @@ Nothing below was run (items resolved in the 2026-12-08 re-check are noted). Non
 
 ## Gate summary
 
-| Area (ticket criterion)                                 | Status                                                                                                                                                                                                                                     |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Privacy / narrow payloads / no writes before accept     | Observed pass (browser + provider log); A/B isolation unverified in browser, covered by backend tests                                                                                                                                      |
-| Manual fallback, outage, ordinary Enter                 | Observed pass                                                                                                                                                                                                                              |
-| Partial save, lost response, retry, refresh, cancel     | Observed pass (browser fetch fault injection, not a real network drop)                                                                                                                                                                     |
-| #536 Required states                                    | Observed on 2026-12-08, including in-flight cancel and Back; Assistant-unconfigured UNVERIFIED on `589bc5c` (2026-11-26 only). "No Required check failing" holds only for the new surfaces, and only while the open findings are undecided |
-| Keyboard, focus, names, order, errors, announcements    | Observed in Chrome (DOM/attribute inspection for announcements); not screen-reader tested; Focusmate link not clicked, referrer/booking not Pass                                                                                           |
-| Phone, dark, reduced motion, 44px targets               | Observed pass on the new surfaces only; list view and Focus "Statistics" are open findings                                                                                                                                                 |
-| 200% text zoom, no horizontal scroll                    | Observed pass after follow-up fixes at zoom-equivalent viewport; true text zoom unverified                                                                                                                                                 |
-| Dialog containment                                      | N/A as built (inline panels), owner to confirm                                                                                                                                                                                             |
-| Real devices, other browsers, screen readers            | Unverified                                                                                                                                                                                                                                 |
-| Open findings (list view overflow, 34/28/20 px targets) | Open: owner decision needed, blocker or approved exclusion                                                                                                                                                                                 |
+| Area (ticket criterion)                              | Status                                                                                                                                                                                                                                     |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Privacy / narrow payloads / no writes before accept  | Observed pass (browser + provider log); A/B isolation unverified in browser, covered by backend tests                                                                                                                                      |
+| Manual fallback, outage, ordinary Enter              | Observed pass                                                                                                                                                                                                                              |
+| Partial save, lost response, retry, refresh, cancel  | Observed pass (browser fetch fault injection, not a real network drop)                                                                                                                                                                     |
+| #536 Required states                                 | Observed on 2026-12-08, including in-flight cancel and Back; Assistant-unconfigured UNVERIFIED on `589bc5c` (2026-11-26 only). "No Required check failing" holds only for the new surfaces, and only while the open findings are undecided |
+| Keyboard, focus, names, order, errors, announcements | Observed in Chrome (DOM/attribute inspection for announcements); not screen-reader tested; Focusmate link not clicked, referrer/booking not Pass                                                                                           |
+| Phone, dark, reduced motion, 44px targets            | Observed pass on the new surfaces only; list view and Focus "Statistics" were open findings, fixed in #636 and #637                                                                                                                        |
+| 200% text zoom, no horizontal scroll                 | Observed pass after follow-up fixes at zoom-equivalent viewport; true text zoom unverified                                                                                                                                                 |
+| Dialog containment                                   | N/A as built (inline panels), owner to confirm                                                                                                                                                                                             |
+| Real devices, other browsers, screen readers         | Unverified                                                                                                                                                                                                                                 |
+| Findings (list view overflow, 34/28/20 px targets)   | Fixed in #636 and #637; Focus overflow at 195px is a new open finding, owner decision needed                                                                                                                                               |

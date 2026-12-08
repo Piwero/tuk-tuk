@@ -964,6 +964,41 @@ describe("Assistant composer meets the phone floor (issue #574)", () => {
   });
 });
 
+describe("list view and Focus meet the phone floor (issue #637)", () => {
+  it("sizes the Quick-Add token input at 44px on a phone only", () => {
+    expect(declaredValue(".token-input input", "min-height", PHONE)).toBe("var(--tap-target)");
+    expect(declaredValue(".token-input input", "min-height", DESKTOP)).toBeNull();
+  });
+
+  it("sizes Add Section at 44px on a phone only", () => {
+    expect(declaredValue(".add-section", "min-height", PHONE)).toBe("var(--tap-target)");
+    expect(declaredValue(".add-section", "min-height", DESKTOP)).toBeNull();
+  });
+
+  it("sizes the Focus Statistics link at 44px on a phone only", () => {
+    expect(declaredValue(".focus-stats-link", "min-height", PHONE)).toBe("var(--tap-target)");
+    expect(declaredValue(".focus-stats-link", "min-height", DESKTOP)).toBeNull();
+  });
+});
+
+describe("list view does not scroll sideways at 200% zoom (issue #636)", () => {
+  // 195px wide: the four nowrap sigil hints were a non-shrinking flex item 215px
+  // wide, pushing `main` to a 215px scroll width.
+  it("lets the Quick-Add sigil hints wrap and shrink inside the token input", () => {
+    expect(declaredValue(".quick-add-sigil-hints", "flex-wrap", DESKTOP)).toBe("wrap");
+    expect(declaredValue(".quick-add-sigil-hints", "min-width", DESKTOP)).toBe("0");
+    expect(declaredValue(".quick-add-sigil-hints", "flex-shrink", DESKTOP)).not.toBe("0");
+  });
+
+  // On touch the Section's two 44px row actions are always visible: 181px in a
+  // 163px header. The header wraps them below the name instead of overflowing.
+  it("lets a Section header wrap its name and always-visible actions", () => {
+    expect(declaredValue(".group-header", "flex-wrap", DESKTOP)).toBe("wrap");
+    expect(declaredValue(".group-header h2", "min-width", DESKTOP)).toBe("0");
+    expect(declaredValue(".group-header h2", "overflow-wrap", DESKTOP)).toBe("anywhere");
+  });
+});
+
 describe("Calendar resize handles show keyboard focus (issue #569)", () => {
   it("draws the 3px focus ring, not only the faint grip", () => {
     expect(declaredValue(".resize-handle:focus-visible", "box-shadow", DESKTOP)).toBe(

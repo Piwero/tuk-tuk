@@ -73,4 +73,12 @@
   .token-input-dropdown li.active {
     background: var(--surface-selected);
   }
+
+  /* The 44px floor (issue #637). `min-height`, not `height`, so a wrapped
+   token input keeps the room it needs. */
+  @media (max-width: 720px) {
+    .token-input input {
+      min-height: var(--tap-target);
+    }
+  }
 }

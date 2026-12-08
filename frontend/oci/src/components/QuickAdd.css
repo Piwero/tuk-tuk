@@ -5,8 +5,11 @@
   .quick-add-sigil-hints {
     display: inline-flex;
     align-items: center;
-    flex-shrink: 0;
-    gap: var(--space-2);
+    /* Wraps and shrinks: four nowrap hints are wider than a 195px viewport
+     (200% zoom, issue #636) and would push `main` into horizontal scroll. */
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: var(--space-1) var(--space-2);
     padding-right: var(--space-1);
     opacity: 1;
     transition: opacity var(--duration-fast) var(--ease-out);
