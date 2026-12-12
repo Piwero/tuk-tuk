@@ -20,6 +20,9 @@ defaults:
   run:
     working-directory: mcp/oci
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest

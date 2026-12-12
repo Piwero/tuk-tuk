@@ -16,6 +16,9 @@ defaults:
   run:
     working-directory: shared/oci
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest

@@ -10,6 +10,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: read
+
 jobs:
   # --- Gate: both suites must pass before anything is published ---
   test-backend:
