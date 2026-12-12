@@ -19,6 +19,9 @@ defaults:
   run:
     working-directory: cli/oci
 
+permissions:
+  contents: read
+
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest

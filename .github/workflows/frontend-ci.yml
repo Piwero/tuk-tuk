@@ -19,6 +19,9 @@ defaults:
   run:
     working-directory: frontend/oci
 
+permissions:
+  contents: read
+
 jobs:
   lint-typecheck-test-build:
     runs-on: ubuntu-latest
