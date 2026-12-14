@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [3.9.2](https://github.com/Piwero/tuk-tuk/compare/v3.9.1...v3.9.2) - 2026-12-14
+
+### Bug Fixes
+
+- **frontend:** Fit list view at 200% zoom and meet phone tap targets ([973b6ea](https://github.com/Piwero/tuk-tuk/commit/973b6eac8f2de852dc75968a5aef1d58a032bb90))
+- **frontend:** Keep /focus inside the viewport at 200% zoom ([956faed](https://github.com/Piwero/tuk-tuk/commit/956faed9e3a1cf268f9165dc32fcba90937bf165))
+- **frontend:** Sidebar scrolls instead of squeezing Quick add ([24beda4](https://github.com/Piwero/tuk-tuk/commit/24beda4ae6f61394aa8b4a38ec6491a201e51857))
+
 ## [3.9.1](https://github.com/Piwero/tuk-tuk/compare/v3.9.0...v3.9.1) - 2026-12-08
 
 _Maintenance release; no user-facing changes._
