@@ -30,6 +30,12 @@
     scrollbar-color: var(--border-default) transparent;
   }
 
+  /* Rows keep their height; a long list tree scrolls the region instead of
+     squeezing Quick add and Search. */
+  .sidebar-scroll > * {
+    flex-shrink: 0;
+  }
+
   .sidebar-scroll::-webkit-scrollbar {
     width: 6px;
   }
