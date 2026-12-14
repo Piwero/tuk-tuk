@@ -14,8 +14,8 @@ const SRC = resolve(process.cwd(), "src");
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const tokens = stripComments(readFileSync(join(SRC, "tokens.css"), "utf8"));
 
-/** A base-ramp step (`--ink-50`, `--plum-700`) or `--white`. */
-const RAMP = /var\(--(?:(?:ink|blue|green|red|amber|plum)-\d+|white)\)/;
+/** A base-ramp step (`--ink-50`, `--teal-700`) or `--white`. */
+const RAMP = /var\(--(?:(?:ink|blue|green|red|amber|teal)-\d+|white)\)/;
 
 function block(selector: string): string {
   const start = tokens.indexOf(`${selector} {`);
@@ -46,7 +46,7 @@ describe("dark theme surfaces (#482)", () => {
     const light = declarations(block(":root"));
     const dark = declarations(block(':root[data-theme="dark"]'));
     const missing = [...light]
-      .filter(([name]) => !/^--(?:ink|blue|green|red|amber|plum)-\d+$/.test(name))
+      .filter(([name]) => !/^--(?:ink|blue|green|red|amber|teal)-\d+$/.test(name))
       .filter(([, value]) => RAMP.test(value))
       .map(([name]) => name)
       .filter((name) => !dark.has(name));

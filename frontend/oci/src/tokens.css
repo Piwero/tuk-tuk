@@ -49,12 +49,12 @@
   --amber-500: #eda812;
   --amber-600: #cc8a02;
 
-  /* Plum — Focus. A distinct, calmer-than-blue identity for deep work */
-  --plum-50: #f5f0fe;
-  --plum-100: #eae1fd;
-  --plum-500: #8b5cf6;
-  --plum-600: #7a48ec;
-  --plum-700: #6537cc;
+  /* Teal — Focus. A distinct, calmer-than-blue identity for deep work */
+  --teal-50: #e6f6f6;
+  --teal-100: #c5e9e9;
+  --teal-500: #14a3a5;
+  --teal-600: #0b7f81;
+  --teal-700: #086466;
 
   /* Semantic aliases ---------------------------------------------- */
   --surface-page: var(--white);
@@ -107,10 +107,10 @@
   --heat-ink: var(--green-700); /* the day number on a completed heat cell */
 
   /* Focus (the feature) */
-  --focus-accent: var(--plum-600);
-  --focus-soft: var(--plum-50);
-  --focus-border: var(--plum-100); /* Focus chip borders, the dial's track */
-  --focus-accent-hover: var(--plum-700); /* filled Focus control hover */
+  --focus-accent: var(--teal-600);
+  --focus-soft: var(--teal-50);
+  --focus-border: var(--teal-100); /* Focus chip borders, the dial's track */
+  --focus-accent-hover: var(--teal-700); /* filled Focus control hover */
 
   /* A Tag chip: its colour mixed into the ground for the tint, and into
      the ink for the label (TaskRow.css). */
@@ -274,7 +274,7 @@
    - Priority stays a lightness-only ramp (--priority-low/medium/high
      step ink weight, never hue — never red, which stays "overdue").
    - Overdue stays red (--text-danger / --danger).
-   - Focus keeps its plum identity (--focus-accent).
+   - Focus keeps its teal identity (--focus-accent).
    - The Habit heat ramp INVERTS: on a dark ground "more" reads as
      brighter, so --heat-0…4 climbs from a dim empty cell to a bright
      green rather than darkening. No other ramp changes meaning.
@@ -331,16 +331,16 @@
   --success-border-strong: #2f7d50;
   --heat-ink: #eef1f5;
 
-  /* Focus (the feature) — plum, lifted for the dark ground. The filled
+  /* Focus (the feature) — teal, lifted for the dark ground. The filled
      Focus controls carry dark text (--text-inverse), so --focus-accent and
      its hover/border ramp all stay light enough to keep that label legible;
      --focus-accent-hover lifts rather than darkens for the same reason. */
-  --focus-accent: #a988f7;
-  --focus-soft: #2a2047;
-  --plum-100: #2f2450; /* Focus chip / offer borders */
-  --plum-700: #bfa4fa; /* filled Focus control hover */
-  --focus-border: #2f2450;
-  --focus-accent-hover: #bfa4fa;
+  --focus-accent: #4fd1d3;
+  --focus-soft: #0f2f30;
+  --teal-100: #14403f; /* Focus chip / offer borders */
+  --teal-700: #7fe0e1; /* filled Focus control hover */
+  --focus-border: #14403f;
+  --focus-accent-hover: #7fe0e1;
 
   /* A Tag chip, dark: the tint sits on a card, and the label is lifted
      rather than darkened so the chip colour still reads. */

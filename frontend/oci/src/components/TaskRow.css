@@ -85,7 +85,7 @@
   .task-row-meta > :empty {
     display: none;
   }
-  /* The plum Focus pill (#449): Focus keeps its own accent, so it reads
+  /* The teal Focus pill (#449): Focus keeps its own accent, so it reads
    * apart from the neutral icon actions beside it. */
   .tasks li.task-row .row-actions button.row-action-focus {
     width: auto;
