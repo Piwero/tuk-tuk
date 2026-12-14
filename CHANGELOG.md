@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [3.9.3](https://github.com/Piwero/tuk-tuk/compare/v3.9.2...v3.9.3) - 2026-12-14
+
+### Bug Fixes
+
+- **frontend:** Address design audit findings ([360b927](https://github.com/Piwero/tuk-tuk/commit/360b92711926c183118d487af5c0426487290ff3))
+
 ## [3.9.2](https://github.com/Piwero/tuk-tuk/compare/v3.9.1...v3.9.2) - 2026-12-14
 
 ### Bug Fixes
