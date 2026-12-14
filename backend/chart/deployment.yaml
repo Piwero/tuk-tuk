@@ -35,6 +35,15 @@ spec:
       # which collides with the pydantic Settings.backend_port int field and
       # crashes the app on startup.
       enableServiceLinks: false
+      # Pod Security `restricted` (supernova-meta#436, F7). The image's USER is
+      # `appuser`, uid/gid 1000 (backend/oci/Dockerfile); runAsNonRoot needs the
+      # number spelled out, because kubelet cannot verify a named user.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       imagePullSecrets:
         - name: tuk-tuk-ghcr
       affinity:
@@ -50,6 +59,11 @@ spec:
         - name: backend
           image: ghcr.io/piwero/tuk-tuk/backend:3.9.3 # {"$imagepolicy": "tuk-tuk:backend"}
           imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 8900
           envFrom:
