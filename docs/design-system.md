@@ -11,13 +11,13 @@ and color reserved for meaning. Long working sessions should feel restful.
 
 ## Where things live
 
-| File                               | Purpose                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------- |
-| `frontend/src/tokens.css`          | All design tokens (colors, type scale, spacing, radii, elevation, motion) |
-| `frontend/src/index.css`           | Component styles, written entirely against the tokens                     |
-| `frontend/src/components/Icon.tsx` | The Lucide icon subset — the single swap point for the icon set           |
-| `frontend/src/fonts.css`           | Self-hosted webfont `@font-face` rules; files in `frontend/src/fonts/`    |
-| `frontend/index.html`              | The app title and icons                                                   |
+| File                                   | Purpose                                                                                            |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `frontend/oci/src/tokens.css`          | All design tokens (colors, type scale, spacing, radii, elevation, motion)                          |
+| `frontend/oci/src/index.css`           | Entry stylesheet: declares the cascade layers and imports tokens/base; component CSS is co-located |
+| `frontend/oci/src/components/Icon.tsx` | The Lucide icon subset — the single swap point for the icon set                                    |
+| `frontend/oci/src/fonts.css`           | Self-hosted webfont `@font-face` rules; files in `frontend/oci/src/fonts/`                         |
+| `frontend/oci/index.html`              | The app title and icons                                                                            |
 
 Never hard-code a color, size, or shadow in component styles — use the
 `--*` custom properties from `tokens.css`. If a value you need is missing,
@@ -26,7 +26,7 @@ add a token first.
 ## Color
 
 - **Brand accent** `--blue-600` `#4772fa` — comes from
-  `frontend/src/theme.ts → DEFAULT_ACCENT` and anchors the blue ramp
+  `frontend/oci/src/theme.ts → DEFAULT_ACCENT` and anchors the blue ramp
   (`--blue-50…800`).
 - **Ink neutrals** `--ink-25…900` — cool grays for all text, lines, and
   surfaces.
@@ -121,11 +121,11 @@ cell to a bright green rather than darkening. No other ramp changes meaning.
 Three faces, bundled with the frontend (`src/fonts.css`, variable woff2 split by
 unicode-range) and served by the instance itself — no third-party font host:
 
-| Face                | Token            | Used for                                                           |
-| ------------------- | ---------------- | ------------------------------------------------------------------ |
-| Bricolage Grotesque | `--font-display` | Screen titles (26px), big numbers (focus clock 56px), the wordmark |
-| Instrument Sans | `--font-body` | All UI text; 14px default. Dates, counts, durations, Streaks and Scores add `font-variant-numeric: tabular-nums` so digits align |
-| JetBrains Mono | `--font-mono` | Only things you type: Quick-Add sigil hints, keyboard shortcut caps, code in Markdown |
+| Face                | Token            | Used for                                                                                                                         |
+| ------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Bricolage Grotesque | `--font-display` | Screen titles (26px), big numbers (focus clock 56px), the wordmark                                                               |
+| Instrument Sans     | `--font-body`    | All UI text; 14px default. Dates, counts, durations, Streaks and Scores add `font-variant-numeric: tabular-nums` so digits align |
+| JetBrains Mono      | `--font-mono`    | Only things you type: Quick-Add sigil hints, keyboard shortcut caps, code in Markdown                                            |
 
 Uppercase 12px labels with `--tracking-caps` head sections, folders, and
 sidebar groups. The wordmark is "Tuk Tuk" in Bricolage Grotesque,
@@ -139,7 +139,7 @@ the bottom: the doubled name drawn as a single ligature. It reads as
 letterforms, not as a hash — the feet are what do that, so they are not
 decoration and must survive any redraw.
 
-- **Source of truth** is `frontend/src/components/Logo.tsx`. It is authored
+- **Source of truth** is `frontend/oci/src/components/Logo.tsx`. It is authored
   on a **48-unit grid**; the mark's bounding box is `x 6.5…41`,
   `y 7.75…40.25`, centred on `(23.75, 24)`. Scale it with the `size` prop;
   never edit the viewBox.
@@ -259,7 +259,7 @@ cannot reach, and the rail needs something to hide that isn't the mark.
 ## Iconography
 
 - Icons are **Lucide** via the `lucide-react` package, always rendered
-  through `frontend/src/components/Icon.tsx` (1.5px stroke). Add new icons to
+  through `frontend/oci/src/components/Icon.tsx` (1.5px stroke). Add new icons to
   that file's map — never import `lucide-react` directly in a view — so a
   future bespoke icon set is a one-file swap.
 - Sizes: 14px small inline indicators (e.g. a row's description or

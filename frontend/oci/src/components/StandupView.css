@@ -349,7 +349,10 @@
     font-size: var(--text-sm);
     color: var(--text-secondary);
     cursor: pointer;
-    transition: all var(--duration-fast) var(--ease-out);
+    transition:
+      border-color var(--duration-fast) var(--ease-out),
+      background var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out);
   }
   .standup-suggestion-chip:hover {
     border-color: var(--accent);
@@ -491,7 +494,11 @@
     font-size: var(--text-md);
     color: var(--text-secondary);
     background: transparent;
-    transition: all var(--duration-fast) var(--ease-out);
+    transition:
+      border-color var(--duration-fast) var(--ease-out),
+      background var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out);
   }
   .standup-add-form input:focus {
     outline: none;

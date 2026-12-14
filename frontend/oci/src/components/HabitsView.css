@@ -153,7 +153,10 @@
     border: 2px solid var(--border-strong);
     border-radius: var(--radius-full);
     background: transparent;
-    transition: all var(--duration-fast) var(--ease-out);
+    transition:
+      border-color var(--duration-fast) var(--ease-out),
+      background var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out);
   }
   .habit-check:hover {
     border-color: var(--border-hover);

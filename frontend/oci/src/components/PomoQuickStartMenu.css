@@ -27,7 +27,9 @@
     font-size: var(--text-sm);
     font-weight: 500;
     cursor: pointer;
-    transition: all var(--duration-md) var(--ease-out);
+    transition:
+      background var(--duration-md) var(--ease-out),
+      transform var(--duration-md) var(--ease-out);
   }
 
   .pomo-quick-start-menu .pomo-timer-button:hover {

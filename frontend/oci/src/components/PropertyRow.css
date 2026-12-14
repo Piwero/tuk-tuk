@@ -72,10 +72,14 @@
     text-align: left;
     cursor: pointer;
   }
-  .property-option:hover,
+  .property-option:hover {
+    background: var(--surface-hover);
+  }
+  /* The ring fits inside .popover's 4px padding, so overflow: auto won't clip it. */
   .property-option:focus-visible {
     background: var(--surface-hover);
     outline: none;
+    box-shadow: var(--focus-ring);
   }
   .property-option[aria-checked="true"] {
     font-weight: var(--weight-semibold);

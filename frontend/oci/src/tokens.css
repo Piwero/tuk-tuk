@@ -21,6 +21,7 @@
   --ink-700: #3d434d;
   --ink-600: #565e6a;
   --ink-500: #78808d;
+  --ink-550: #656d7a; /* between 500 and 600: 4.5:1+ on white and --ink-50, for tertiary text */
   --ink-400: #9aa2ae;
   --ink-300: #c3c9d2;
   --ink-200: #dde1e7;
@@ -73,7 +74,7 @@
 
   --text-primary: var(--ink-900);
   --text-secondary: var(--ink-600);
-  --text-tertiary: var(--ink-400);
+  --text-tertiary: var(--ink-550);
   --text-inverse: var(--white);
   --text-disabled: var(--ink-300);
   --text-on-fill: var(--white); /* a label on a saturated fill (done habit, success check) */

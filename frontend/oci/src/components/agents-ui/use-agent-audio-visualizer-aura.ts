@@ -5,6 +5,7 @@ import {
   animate,
   useMotionValue,
   useMotionValueEvent,
+  useReducedMotion,
 } from "motion/react";
 
 /** The states the visualizer animates. Same names as `AgentState` in @livekit/components-react. */
@@ -25,6 +26,11 @@ const DEFAULT_FREQUENCY = 0.5;
 const DEFAULT_SCALE = 0.2;
 const DEFAULT_BRIGHTNESS = 1.5;
 const DEFAULT_TRANSITION: ValueAnimationTransition = { duration: 0.5, ease: "easeOut" };
+/** Reduced motion: state changes snap to their target (no tween) and the shader's clock runs at
+ * one slow, constant rate. States stay distinguishable through scale, amplitude, frequency and
+ * brightness; only the pulsing, speed ramps and volume jitter go away. */
+const REDUCED_SPEED = 3;
+const INSTANT_TRANSITION: ValueAnimationTransition = { duration: 0 };
 const DEFAULT_PULSE_TRANSITION: ValueAnimationTransition = {
   duration: 0.35,
   ease: "easeOut",
@@ -49,6 +55,7 @@ function useAnimatedValue<T>(initialValue: T) {
 }
 
 export function useAgentAudioVisualizerAura(state: AgentState | undefined, volumeProp?: number) {
+  const reduceMotion = useReducedMotion() ?? false;
   const [speed, setSpeed] = useState(DEFAULT_SPEED);
   const {
     value: scale,
@@ -62,49 +69,60 @@ export function useAgentAudioVisualizerAura(state: AgentState | undefined, volum
   const volume = volumeProp ?? 0;
 
   useEffect(() => {
+    // Pulses become their midpoint; everything else snaps instead of easing.
+    const move = reduceMotion ? INSTANT_TRANSITION : DEFAULT_TRANSITION;
+    const pulse = (from: number, to: number) =>
+      reduceMotion
+        ? animateBrightness((from + to) / 2, INSTANT_TRANSITION)
+        : animateBrightness([from, to], DEFAULT_PULSE_TRANSITION);
+    const speedFor = (normal: number) => (reduceMotion ? REDUCED_SPEED : normal);
     switch (state) {
       case "idle":
       case "failed":
       case "disconnected":
-        setSpeed(10);
-        animateScale(0.2, DEFAULT_TRANSITION);
-        animateAmplitude(1.2, DEFAULT_TRANSITION);
-        animateFrequency(0.4, DEFAULT_TRANSITION);
-        animateBrightness(1.0, DEFAULT_TRANSITION);
+        setSpeed(speedFor(10));
+        animateScale(0.2, move);
+        animateAmplitude(1.2, move);
+        animateFrequency(0.4, move);
+        animateBrightness(1.0, move);
         return;
       case "listening":
       case "pre-connect-buffering":
-        setSpeed(20);
-        animateScale(0.3, { type: "spring", duration: 1.0, bounce: 0.35 });
-        animateAmplitude(1.0, DEFAULT_TRANSITION);
-        animateFrequency(0.7, DEFAULT_TRANSITION);
-        animateBrightness([1.5, 2.0], DEFAULT_PULSE_TRANSITION);
+        setSpeed(speedFor(20));
+        animateScale(
+          0.3,
+          reduceMotion ? INSTANT_TRANSITION : { type: "spring", duration: 1.0, bounce: 0.35 },
+        );
+        animateAmplitude(1.0, move);
+        animateFrequency(0.7, move);
+        pulse(1.5, 2.0);
         return;
       case "thinking":
       case "connecting":
       case "initializing":
-        setSpeed(30);
-        animateScale(0.3, DEFAULT_TRANSITION);
-        animateAmplitude(0.5, DEFAULT_TRANSITION);
-        animateFrequency(1, DEFAULT_TRANSITION);
-        animateBrightness([0.5, 2.5], DEFAULT_PULSE_TRANSITION);
+        setSpeed(speedFor(30));
+        animateScale(0.3, move);
+        animateAmplitude(0.5, move);
+        animateFrequency(1, move);
+        pulse(0.5, 2.5);
         return;
       case "speaking":
-        setSpeed(70);
-        animateScale(0.3, DEFAULT_TRANSITION);
-        animateAmplitude(0.75, DEFAULT_TRANSITION);
-        animateFrequency(1.25, DEFAULT_TRANSITION);
-        animateBrightness(1.5, DEFAULT_TRANSITION);
+        setSpeed(speedFor(70));
+        animateScale(0.3, move);
+        animateAmplitude(0.75, move);
+        animateFrequency(1.25, move);
+        animateBrightness(1.5, move);
         return;
     }
-  }, [state, animateScale, animateAmplitude, animateFrequency, animateBrightness]);
+  }, [state, reduceMotion, animateScale, animateAmplitude, animateFrequency, animateBrightness]);
 
   useEffect(() => {
-    if (state === "speaking" && volume > 0 && !scaleMotionValue.isAnimating()) {
+    if (!reduceMotion && state === "speaking" && volume > 0 && !scaleMotionValue.isAnimating()) {
       animateScale(0.2 + 0.2 * volume, { duration: 0 });
     }
   }, [
     state,
+    reduceMotion,
     volume,
     scaleMotionValue,
     animateScale,
