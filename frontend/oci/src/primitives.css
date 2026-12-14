@@ -454,4 +454,47 @@
       transform: scale(1);
     }
   }
+
+  /* Press layer: filled and outlined buttons step down on click. Held
+     still when the user asks for reduced motion. */
+  @media (prefers-reduced-motion: no-preference) {
+    button.btn-primary,
+    a.btn-primary,
+    button.btn-secondary,
+    button.btn-quiet,
+    button.btn-focus,
+    form button,
+    fieldset button,
+    .sidebar .quick-add-trigger {
+      transition:
+        background var(--duration-fast) var(--ease-out),
+        transform var(--duration-fast) var(--ease-out);
+    }
+
+    button.btn-primary:where(:active:not(:disabled)),
+    a.btn-primary:active,
+    button.btn-secondary:where(:active:not(:disabled)),
+    button.btn-quiet:where(:active:not(:disabled)),
+    button.btn-focus:where(:active:not(:disabled)),
+    form button:where(:active:not(:disabled)),
+    fieldset button:where(:active:not(:disabled)),
+    .sidebar .quick-add-trigger:active {
+      transform: scale(0.97);
+    }
+
+    /* Draggable cards rise 2px under the pointer; a held press (the drag)
+       drops them back so the drag image is not offset. */
+    .kanban-card,
+    .unscheduled-card {
+      transition:
+        border-color var(--duration-fast) var(--ease-out),
+        background var(--duration-fast) var(--ease-out),
+        transform var(--duration-fast) var(--ease-out);
+    }
+
+    .kanban-card:hover:not(:active),
+    .unscheduled-card:hover:not(:active) {
+      transform: translateY(-2px);
+    }
+  }
 }

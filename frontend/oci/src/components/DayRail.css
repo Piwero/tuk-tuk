@@ -68,6 +68,16 @@
 
   .rail-card-link {
     font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
     color: var(--text-accent);
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 3px;
+    transition: text-decoration-color var(--duration-fast) var(--ease-out);
+  }
+
+  .rail-card-link:hover,
+  .rail-card-link:focus-visible {
+    text-decoration-color: currentColor;
   }
 }

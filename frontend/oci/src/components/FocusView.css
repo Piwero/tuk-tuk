@@ -249,10 +249,10 @@
     font-variant-numeric: tabular-nums;
     color: var(--focus-accent);
   }
-  /* Session controls (Start / Pause / Resume / Finish) carry the Focus plum.
+  /* Session controls (Start / Pause / Resume / Finish) carry the Focus teal.
    Filled is reserved for the one action that commits — Start, Finish, Start
    break; everything else is an outline, so the row never shows two equal
-   plum buttons that mean different things. */
+   teal buttons that mean different things. */
   .focus-actions > button {
     display: inline-flex;
     align-items: center;
