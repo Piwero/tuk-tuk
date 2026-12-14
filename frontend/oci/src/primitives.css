@@ -464,7 +464,8 @@
     button.btn-quiet,
     button.btn-focus,
     form button,
-    fieldset button {
+    fieldset button,
+    .sidebar .quick-add-trigger {
       transition:
         background var(--duration-fast) var(--ease-out),
         transform var(--duration-fast) var(--ease-out);
@@ -476,7 +477,8 @@
     button.btn-quiet:where(:active:not(:disabled)),
     button.btn-focus:where(:active:not(:disabled)),
     form button:where(:active:not(:disabled)),
-    fieldset button:where(:active:not(:disabled)) {
+    fieldset button:where(:active:not(:disabled)),
+    .sidebar .quick-add-trigger:active {
       transform: scale(0.97);
     }
 
