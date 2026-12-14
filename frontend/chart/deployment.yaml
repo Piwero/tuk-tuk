@@ -13,6 +13,21 @@ spec:
       labels:
         app: frontend
     spec:
+      # Pod Security `restricted` (supernova-meta#436, F7). nginx:alpine's
+      # `nginx` user is uid/gid 101. It still listens on port 80 (the Service,
+      # both Ingresses and the NetworkPolicy name it), which a non-root process
+      # may only bind when the pod's net.ipv4.ip_unprivileged_port_start is 0.
+      # That sysctl is on Kubernetes' safe list, so it needs no capability and
+      # no NET_BIND_SERVICE.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "0"
       imagePullSecrets:
         - name: tuk-tuk-ghcr
       affinity:
@@ -28,13 +43,28 @@ spec:
         - name: frontend
           image: ghcr.io/piwero/tuk-tuk/frontend:3.9.3 # {"$imagepolicy": "tuk-tuk:frontend"}
           imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 80
           volumeMounts:
+            # nginx writes its pid file and proxy/body temp files here; the
+            # image directories are root-owned, so give it writable ones.
+            - name: nginx-run
+              mountPath: /run
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
             - name: nginx-config
               mountPath: /etc/nginx/conf.d/default.conf
               subPath: nginx.conf
       volumes:
+        - name: nginx-run
+          emptyDir: {}
+        - name: nginx-cache
+          emptyDir: {}
         - name: nginx-config
           configMap:
             name: frontend-config
