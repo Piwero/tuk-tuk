@@ -83,3 +83,6 @@ CLAUDE.md
 
 # Git worktrees (see ~/workspace/AGENTS.md)
 .worktrees/
+
+# Impeccable design-skill output (audit reports, hook cache)
+.impeccable/
