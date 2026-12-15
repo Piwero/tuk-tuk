@@ -22,7 +22,7 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "itsdangerous>=2.2.0",
     "httpx>=0.29.0",
-    "cryptography>=50.0.2",
+    "cryptography>=51.0.1",
     "python-multipart>=0.0.34",
 ]
 
